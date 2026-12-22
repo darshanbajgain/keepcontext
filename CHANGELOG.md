@@ -4,6 +4,8 @@ All notable changes to KeepContext. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
 ### Added
 
 - **Instructions from apps wait for your approval.** Every connected app follows your standing instructions, so an app can now only propose one. New instructions, and changes to approved ones, wait in **Overview → Waiting for your approval**, with the app that sent them and the text before and after. Until you approve, no app sees them and the approved version stays in use. Only the signed-in web UI can approve; app tokens and the admin token can't. Instructions you already have stay approved.
@@ -71,7 +73,8 @@ First public version: one self-hosted memory for every AI app, with tasks any ap
 
 - Dependencies updated: body-parser (high) and fast-uri (moderate) advisories fixed.
 
-[Unreleased]: https://github.com/darshanbajgain/keepcontext/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/darshanbajgain/keepcontext/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/darshanbajgain/keepcontext/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/darshanbajgain/keepcontext/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/darshanbajgain/keepcontext/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/darshanbajgain/keepcontext/compare/v1.0.0...v1.0.1
