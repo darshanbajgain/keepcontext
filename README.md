@@ -108,7 +108,7 @@ This lives in your home folder, so every project is covered and nothing is commi
 | --- | --- |
 | `get_context` | The bundle to load first: profile, standing instructions, pinned items, recent ideas, decisions and todos, open tasks, projects, recent activity |
 | `search_context`, `list_entries` | Find earlier ideas, notes and decisions |
-| `save_entry`, `update_entry` | Add or edit an idea, note, decision, todo, instruction or profile fact |
+| `save_entry`, `update_entry` | Add or edit an idea, note, decision, todo, instruction or profile fact (instructions wait for your approval) |
 | `start_task`, `checkpoint_task` | Start multi-step work (returns a task id and a branch), then record progress after each step |
 | `list_open_tasks`, `resume_task` | See unfinished tasks; continue one from its last checkpoint, or review what other apps did since yours |
 | `finish_task` | Mark a task done or abandoned, with the result |
@@ -122,6 +122,7 @@ This lives in your home folder, so every project is covered and nothing is commi
 - **Your server, your data.** Everything is in one SQLite file in the data volume. Nothing is sent anywhere except to the AI apps you connect, to GitHub's API if you connect it (read-only), and to one Google Doc if you turn on the optional mirror (never private entries).
 - **Tokens:** each app has its own token, stored only as a SHA-256 hash and shown once. The admin password is hashed with scrypt. A one-time setup code stops anyone else from claiming a freshly started server.
 - **Private entries and tasks** stay in the dashboard. Apps connected by a secret URL (the web apps) never receive them; header-based apps only when you allow it per connection. Tasks for repos KeepContext doesn't sync (for example work repos) are private automatically.
+- **Instructions need your approval.** Every app follows your standing instructions, so when an app adds or changes one, it waits in the Overview until you approve it. No app token can approve.
 - **Rate limits** on failed logins, wrong tokens and requests per app.
 - **Treat secret URLs like passwords.** If one leaks, rotate that connection in the Apps tab.
 

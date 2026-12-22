@@ -245,6 +245,7 @@ api.get('/status', wrap((req) => ({
     entries: db.prepare('SELECT count(*) n FROM entries').get().n,
   },
   sync: ctx.syncHealth(),
+  reviewsWaiting: ctx.reviewCount(),
 })));
 api.get('/sync-runs', wrap((req) => ctx.syncRuns({ limit: req.query.limit, notable: req.query.notable === '1' })));
 api.post('/sync', wrap(() => syncGithub()));
@@ -255,7 +256,11 @@ api.post('/activity/mark-logged', wrap((req) => ({ marked: ctx.markLogged(req.bo
 api.get('/projects', wrap((req) => ctx.projects({ includeHidden: req.query.all === '1' })));
 api.patch('/projects/:name', wrap((req) => ctx.updateProject(req.params.name, req.body || {})));
 // The web UI sees everything, private entries included (shown with a lock); connections only if allowed.
-api.get('/entries', wrap((req, res) => ctx.listEntries({ ...req.query, includePrivate: canSeePrivate(res.locals.caller) })));
+api.get('/entries', wrap((req, res) => ctx.listEntries({ ...req.query, includePrivate: canSeePrivate(res.locals.caller), includePending: res.locals.caller.kind === 'web' })));
+// Instructions from apps wait here. Browser session only: an app must not approve its own, whatever token it has.
+const webOnly = (req, res, next) => (res.locals.caller.kind === 'web' ? next() : res.status(403).json({ error: 'Only the signed-in web UI can review instructions' }));
+api.get('/reviews', webOnly, wrap(() => ctx.reviews()));
+api.post('/reviews/:id', webOnly, wrap((req, res) => ctx.reviewEntry(Number(req.params.id), req.body || {}, { by: res.locals.caller.slug })));
 api.post('/entries', wrap((req, res) => {
   const c = res.locals.caller;
   return ctx.createEntry({ ...req.body, source: req.body?.source || c.slug, app: c.slug, private: req.body?.private });

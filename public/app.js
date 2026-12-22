@@ -102,6 +102,7 @@ async function loadStatus() {
   $('#syncBtn').hidden = !status.githubConfigured;
   $('#connectGh').hidden = status.githubConfigured || status.demo;
   showSyncErr(status.sync);
+  $('#reviewBadge').hidden = !status.reviewsWaiting; $('#reviewBadge').textContent = status.reviewsWaiting || '';
   showGdoc(status.gdoc);
   showPublicAccess();
   const repos = await api('/projects?all=1');
@@ -254,9 +255,38 @@ $('#rotateAdmin').addEventListener('click', settingsAction(async () => {
 }));
 
 /* ---------- overview ---------- */
-const ACTION = { added: 'added', updated: 'updated', done: 'marked done', reopened: 'reopened', archived: 'archived', pinned: 'pinned', unpinned: 'unpinned', deleted: 'deleted' };
+const ACTION = { proposed: 'proposed', proposed_change: 'proposed a change to', approved: 'approved', rejected: 'rejected', added: 'added', updated: 'updated', done: 'marked done', reopened: 'reopened', archived: 'archived', pinned: 'pinned', unpinned: 'unpinned', deleted: 'deleted' };
+// Instructions from apps. Shown as plain text, exactly as agents would get them.
+const REVIEW_LABEL = { kind: 'Kind', title: 'Title', body: 'Details', tags: 'Tags', repo: 'Repo', status: 'Status', private: 'Private' };
+const reviewValue = (f, v) => esc(f === 'private' ? (v ? 'yes' : 'no') : v || '(empty)');
+async function loadReviews() {
+  const list = await api('/reviews');
+  $('#reviews').hidden = !list.length;
+  $('#reviewBadge').hidden = !list.length; $('#reviewBadge').textContent = list.length || '';
+  $('#reviewList').innerHTML = list.map((r) => `<div class="li review" data-id="${r.id}" data-rev="${esc(r.rev)}">
+      <div class="muted small">${appBadge(r.by) || 'An app'} ${r.type === 'new' ? 'wants to add an instruction' : 'wants to change an instruction'} · ${ago(r.at)}${r.private ? ` ${lock}` : ''}</div>
+      <strong>${esc(r.title)}</strong>
+      ${r.type === 'new'
+    ? `${r.body ? `<div class="plain">${esc(r.body)}</div>` : ''}${r.repo || r.tags ? `<div class="muted small">${r.repo ? `Repo: ${esc(r.repo)} ` : ''}${r.tags ? `Tags: ${esc(r.tags)}` : ''}</div>` : ''}`
+    : r.changes.map((c) => `<div class="change"><div class="muted small">${REVIEW_LABEL[c.field] || esc(c.field)}</div>
+        <div class="plain old"><span class="small muted">Now</span>\n${reviewValue(c.field, c.from)}</div><div class="plain new"><span class="small muted">After</span>\n${reviewValue(c.field, c.to)}</div></div>`).join('')}
+      <div class="row"><button class="sm" data-review="approve">Approve</button><button class="ghost sm danger" data-review="reject">Reject</button></div>
+    </div>`).join('');
+}
+$('#reviewList').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-review]'); if (!b) return;
+  const el = b.closest('.review');
+  const action = b.dataset.review;
+  el.querySelectorAll('button').forEach((x) => (x.disabled = true));
+  try {
+    await api(`/reviews/${el.dataset.id}`, { method: 'POST', body: { action, rev: el.dataset.rev } });
+    toast(action === 'approve' ? 'Approved. Apps follow it from their next get_context.' : 'Rejected. Nothing changes for your apps.');
+  } catch (e) { toast(e.message, true); }
+  loadOverview();
+});
+
 async function loadOverview() {
-  const o = await api('/overview');
+  const [o] = await Promise.all([api('/overview'), loadReviews()]);
   // First steps for a new hub; hidden once apps are connected and GitHub is connected (or skipped).
   let skipGh = false; try { skipGh = localStorage.getItem('skipGithub') === '1'; } catch {}
   let skipPublic = false; try { skipPublic = localStorage.getItem('skipPublic') === '1'; } catch {}
@@ -367,7 +397,7 @@ function renderEntries() {
 function entryCard(e) {
   const long = (e.body || '').length > 420 || (e.body || '').split('\n').length > 8;
   return `<article class="entry ${e.status !== 'open' ? 'dim' : ''}" data-id="${e.id}">
-    <div class="meta">${kindPill(e.kind)}${e.pinned ? '<span class="pill pin">📌 pinned</span>' : ''}${e.private ? lock : ''}
+    <div class="meta">${kindPill(e.kind)}${e.pinned ? '<span class="pill pin">📌 pinned</span>' : ''}${e.private ? lock : ''}${e.pending ? `<span class="pill warnpill">${e.status === 'archived' ? 'rejected' : 'waiting for approval'}</span>` : ''}${e.changeProposed ? '<span class="pill warnpill">change waiting</span>' : ''}
       ${e.status !== 'open' ? `<span class="pill">${esc(e.status)}</span>` : ''}${e.repo ? `<span class="pill repo">${esc(e.repo)}</span>` : ''}
       ${e.tags.map((t) => `<button class="tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}</div>
     <h3>${esc(e.title)}</h3>
@@ -375,6 +405,7 @@ function entryCard(e) {
     <div class="foot">
       <span class="muted small">#${e.id} · added ${e.createdBy ? `via ${appBadge(e.createdBy)} ` : ''}${day(e.created_at)}${e.updated_at !== e.created_at ? ` · updated ${ago(e.updated_at)}${e.updatedBy && e.updatedBy.slug !== e.createdBy?.slug ? ` via ${appBadge(e.updatedBy)}` : ''}` : ''}</span>
       <span class="actions">
+        ${(e.pending && e.status !== 'archived') || e.changeProposed ? '<button class="ghost sm" data-goto="overview">Review</button>' : ''}
         <button class="ghost sm" data-act="edit">Edit</button>
         <button class="ghost sm" data-act="status">${e.status === 'open' ? 'Mark done' : 'Reopen'}</button>
         <button class="ghost sm" data-act="pin">${e.pinned ? 'Unpin' : 'Pin'}</button>

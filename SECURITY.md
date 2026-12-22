@@ -16,6 +16,7 @@ Only the latest release gets security fixes. Update with `docker compose pull &&
 
 - Getting data, private entries or tasks without the right token or password
 - Bypassing the setup code, rate limits or connection scopes
+- An app getting an instruction followed or shown to other apps without the owner's approval
 - Tokens, passwords or private data showing up in responses, logs, the Google Doc mirror or exports
 - Injection into the UI (user data is supposed to be escaped everywhere)
 

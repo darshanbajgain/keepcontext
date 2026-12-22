@@ -21,7 +21,7 @@
 </header>
 
 <nav class="tabs" role="tablist">
-  <button data-tab="overview" class="active">Overview</button>
+  <button data-tab="overview" class="active">Overview<span class="count" id="reviewBadge" title="Waiting for your approval" hidden></span></button>
   <button data-tab="context">Context</button>
   <button data-tab="tasks">Tasks</button>
   <button data-tab="activity">Activity log</button>
@@ -39,6 +39,11 @@
     <div class="card getstarted" id="getStarted" hidden>
       <h2>Get started</h2>
       <ol class="steps" id="gsSteps"></ol>
+    </div>
+    <div class="card reviews" id="reviews" hidden>
+      <h2>Waiting for your approval</h2>
+      <p class="muted small">Every connected app follows your instructions, so new ones and changes from apps wait here. No app sees them until you approve.</p>
+      <div id="reviewList" class="list"></div>
     </div>
     <div class="stats" id="stats"></div>
     <div class="grid2">

@@ -230,11 +230,11 @@ erDiagram
 | `repos` | One row per GitHub repo | `use_for`, `status`, `hidden` are yours; sync never overwrites them. Hidden repos are left out of `list_projects` and of commit and PR rows in the activity log (unless asked for by `repo`) |
 | `commits` | Default-branch commits | `INSERT OR IGNORE` by `sha`, so re-syncing is safe. Merge commits are stored but skipped by the activity log |
 | `prs` | Pull requests | Upserted by `repo#number` |
-| `entries` | Your context | `kind` ∈ idea, note, instruction, decision, todo, profile. `tags` is comma-separated lower case. `status` open / done / archived. `private` hides it from agents (section 6) |
+| `entries` | Your context | `kind` ∈ idea, note, instruction, decision, todo, profile. `tags` is comma-separated lower case. `status` open / done / archived. `private` hides it from agents (section 6). `approved` (0 = an instruction no one approved) and `proposal` (JSON `{ patch, by, at }`: an app's change to an approved instruction): section 5.4 |
 | `logged_events` | Activity rows already copied to your work log | Stores the row's `count`; if a day gains more commits later, the row shows as not logged again |
 | `sync_runs` | History of syncs with a JSON summary (`repos`, `reposChanged`, `newCommits`, `prsTouched`, `errors`, `error`) | Newest 500 kept. Last run in `/api/status` (`sync.lastRun`); list in `GET /api/sync-runs` and the Activity tab |
 | `apps` | Connections: one per app and account (`preset` = which app, `account` = your label, `name` = "ChatGPT · work") | Only the SHA-256 hash of the token is stored. Revoked rows stay for history |
-| `entry_events` | Every context change: `added`, `updated`, `done`, `reopened`, `archived`, `pinned`, `unpinned`, `deleted`, with who did it (`source`: the app for adds, `web` for UI edits, `agent` for MCP edits) | Snapshots of kind/title/repo/private, so rows stay readable after edits or deletes. Feeds the Context activity rows and the Overview |
+| `entry_events` | Every context change: `added`, `updated`, `done`, `reopened`, `archived`, `pinned`, `unpinned`, `deleted`, `proposed`, `proposed_change`, `approved`, `rejected`, with who did it (`source`: the app for adds, `web` for UI edits, `agent` for MCP edits) | Snapshots of kind/title/repo/private, so rows stay readable after edits or deletes. `unapproved` = 1: about an instruction no one approved, so the activity log leaves out its title. Feeds the Context activity rows and the Overview |
 | `tasks` | Continue-anywhere tasks: title, goal, repo, branch (default `wip/<id>-<title>`), status `active` / `done` / `abandoned`, `private`, `created_by` and `owner` (connection slugs) | Private by default when `repo` isn't a synced repo (company work), unless created over the secret URL |
 | `task_checkpoints` | Append-only progress notes per task: app (verified), reason (`start`, `step`, `limit-warning`, `resumed`, `finished`, `abandoned`, `reopened`), summary, JSON lists `done` / `next` / `files` / `decisions` / `questions`, `commit_sha`, `branch` | `resumed` rows mark handoffs (only when the owner changes); they're hidden from the history agents get |
 | `kv` | Settings from the UI (`admin_password`, `admin_token_sha256`, `session_secret`, `owner_name`, `timezone`, `github_token`, `github_login`), `last_sync_at`, `github_owner`, `sync_retry` (repos whose last fetch failed → where to fetch from again), `gdoc_last_push_at`, `gdoc_last_hash` | |
@@ -284,11 +284,19 @@ sequenceDiagram
 
 The MCP transport is **stateless** (`sessionIdGenerator: undefined`, JSON responses): a new `McpServer` per POST, no session store. That keeps it simple to host and restart.
 
-**Bundle sections** (`contextBundle()`): Profile → Standing instructions (not archived) → Notes for the repo (if `repo` given) → Pinned → Recent ideas (open) → Recent decisions → Open todos → Projects (top 15 by push) → Repo activity (14 days, 40 rows) → reminder to use `save_entry`. Notes are not a bundle section; agents find them with `search_context`, or you pin them.
+**Bundle sections** (`contextBundle()`): Profile → Standing instructions (approved, not archived), plus one line with the number waiting for approval → Notes for the repo (if `repo` given) → Pinned → Recent ideas (open) → Recent decisions → Open todos → Projects (top 15 by push) → Repo activity (14 days, 40 rows) → reminder to use `save_entry`. Notes are not a bundle section; agents find them with `search_context`, or you pin them.
 
 ### 5.4 Saving context
 
 `save_entry` (MCP), `POST /api/entries` (REST, `source` defaults to `web`) and the UI form all call `createEntry()`. Edits go through `updateEntry()`. Every create, update or delete of an entry, every project-note change, and every sync that saw changed repos calls `notifyChange()` (an `EventEmitter` in `db.js`).
+
+**Approval of instructions.** Every app follows standing instructions, so one app (or a web page that tricked it) could steer all the others. Only the web UI (caller `web`) writes them directly; the admin token and all connections only propose:
+
+- **New instruction, or another entry turned into one:** stored with `approved = 0`. `listEntries()` leaves it out unless `includePending` is set (web UI only), so it isn't in the bundle, search, lists, repo files or the Google Doc.
+- **Change to an approved instruction** (text, tags, repo, status, private or kind): stored in `proposal`; the approved version stays in use. The same app's changes add up; another app's proposal replaces it. Pinning is applied directly.
+- **Review:** `GET /api/reviews` and `POST /api/reviews/:id` with `{ action: 'approve' | 'reject', rev }`, web session only. `rev` is a hash of what was shown; if an app changed it since, the answer is refused. A rejected new instruction is archived and stays hidden from agents; a rejected change is dropped.
+
+Limits: this covers `instruction` entries only. Notes, pinned entries, profile facts and tasks from apps are still shown to other apps at once, as information. Without a separate `ADMIN_PASSWORD`, `HUB_TOKEN` is also the web password, so whoever has it can sign in and approve: set `ADMIN_PASSWORD`, and give each app its own connection. Versions before 1.2.0 ignore `approved`, so after a downgrade waiting instructions count as normal ones.
 
 ### 5.5 Google Doc mirror (`gdoc.js`)
 
@@ -336,6 +344,7 @@ Details:
   - **Requests per caller** (connection slug, `shared-token` or `web`, not IP): `RATE_LIMIT_PER_MINUTE` (600), then `429`. Stops one runaway agent from flooding the hub.
   - The client IP comes from `X-Forwarded-For` only when the connection is from a trusted proxy (`TRUST_PROXY`, default `loopback`: Tailscale Funnel, cloudflared, Caddy on the same machine), so clients can't fake it.
 - The session cookie is stateless: `HMAC-SHA256(ADMIN_PASSWORD, 'ui-session:' + HUB_TOKEN)` with `.env` secrets, or `HMAC-SHA256(session_secret, 'ui-session:' + password hash)` after the setup page, `HttpOnly`, `SameSite=Lax`, 30 days, `Secure` behind HTTPS. Changing either secret signs everyone out.
+- Instructions from apps need approval in the web UI before any app sees them (§5.4).
 - Private entries: `listEntries()` and `contextBundle()` exclude them unless `includePrivate: true`; `updateEntry()` treats them as missing unless `includePrivate: true`. `canSeePrivate(caller)` decides: the web UI always; the shared token or a connection with private access only over the `Authorization` header.
 - `/api/status` never returns secrets. Nothing logs tokens.
 - Every response sends `X-Content-Type-Options: nosniff`. The REST `repo` parameter must be a repository name (`[A-Za-z0-9._-]`, 400 otherwise), so it is never echoed as markup.
@@ -448,6 +457,7 @@ Principles that stay: business logic only in `context.js` (and a future `tasks.j
 
 ## 13. Change log
 
+- **2026-12-22:** v1.2.0: Instructions from apps wait for approval: `entries.approved`, `entries.proposal`, `entry_events.unapproved`, `GET /api/reviews`, `POST /api/reviews/:id`, `reviewsWaiting` in `/api/status`, Overview card (§5.4).
 - **2026-12-22:** v1.1.1: Hidden repos left out of the activity log, the work log rows and the bundle's recent activity.
 - **2026-11-06:** v1.1.0 released (Public access, task handoff fixes, Node 26 image).
 - **2026-11-05:** Public access built in: `src/tunnel.js` (cloudflared quick tunnel or Cloudflare Tunnel token), routes `GET/PUT /api/tunnel`, `POST /api/tunnel/check`, `POST /api/tunnel/ack`, `tunnel` and `publicUrlLocal` in `/api/status`, Settings card, Apps-tab and Overview warnings for `localhost`, `cloudflared` and CA certificates in the image, config `TUNNEL`, `CLOUDFLARE_TUNNEL_TOKEN`, `TUNNEL_HOSTNAME`, `CLOUDFLARED_BIN`; `baseUrl()` prefers the tunnel and ignores a local `PUBLIC_URL`.
