@@ -89,7 +89,7 @@ export function activity({ days = 60, repo = null, sinceDay = null } = {}) {
     .sort((a, b) => (a.date === b.date ? b.ts.localeCompare(a.ts) : b.date.localeCompare(a.date)));
 }
 
-const ACTION_TEXT = { added: 'added', updated: 'updated', done: 'marked done', reopened: 'reopened', archived: 'archived', pinned: 'pinned', unpinned: 'unpinned', deleted: 'deleted' };
+const ACTION_TEXT = { proposed: 'proposed', proposed_change: 'proposed a change to', approved: 'approved', rejected: 'rejected', added: 'added', updated: 'updated', done: 'marked done', reopened: 'reopened', archived: 'archived', pinned: 'pinned', unpinned: 'unpinned', deleted: 'deleted' };
 
 /**
  * Context changes as activity rows: one 'Context' row per local day, key `context:<date>`.
@@ -106,7 +106,9 @@ function contextActivity(cutoff) {
     const g = byDay.get(date);
     g.count++;
     const by = who(ev.app || ev.source);
-    const text = `${ACTION_TEXT[ev.action] || ev.action} ${ev.kind} "${ev.title}"${by ? ` (${by.name})` : ''}`;
+    // The title of an instruction nobody approved is an app's own words: agents read this log, so leave it out.
+    const what = ev.unapproved ? `${ev.kind} (not approved)` : `${ev.kind} "${ev.title}"`;
+    const text = `${ACTION_TEXT[ev.action] || ev.action} ${what}${by ? ` (${by.name})` : ''}`;
     g.items.set(text, (g.items.get(text) || 0) + 1);
   }
   return [...byDay.values()].map((g) => {
@@ -251,15 +253,31 @@ function appResolver() {
 const normTags = (t) => (Array.isArray(t) ? t : String(t || '').split(','))
   .map((s) => s.trim().toLowerCase()).filter(Boolean).join(',');
 
-const rowOut = (r) => r && { ...r, pinned: !!r.pinned, private: !!r.private, tags: r.tags ? r.tags.split(',') : [] };
+/** approved and proposal become flags, only when set; the text of a proposal is only in reviews(). */
+function rowOut(r) {
+  if (!r) return r;
+  const { approved, proposal, ...e } = r;
+  return { ...e, pinned: !!r.pinned, private: !!r.private, tags: r.tags ? r.tags.split(',') : [],
+    ...(isPending(r) ? { pending: true } : {}), ...(proposal ? { changeProposed: true } : {}) };
+}
+
+/* Approval: every app follows standing instructions, so an app can only propose them. Only the web UI ('web') adds,
+ * changes or approves one directly; the shared token and every connection are treated as apps. */
+const isOwner = (slug) => slug === 'web';
+const isPending = (r) => r.kind === 'instruction' && !r.approved;
+const NOT_PENDING = "NOT (kind = 'instruction' AND approved = 0)";
+const REVIEW_FIELDS = ['kind', 'title', 'body', 'tags', 'repo', 'status', 'private'];
+const WAITING_NOTE = 'Waiting for the owner to approve it in the KeepContext web UI (Overview). Until then no app sees or follows it. Do not save it again.';
+const CHANGE_NOTE = 'Not changed yet: the owner has to approve changes to instructions in the KeepContext web UI (Overview). The current version stays in use.';
 
 /**
  * Record a context change for the activity log and overview (snapshot of the entry as it is now).
  * app: the verified connection/caller slug; source: what the client reported (may differ).
  */
 function logEvent(action, row, { app = null, source = null } = {}) {
-  db.prepare('INSERT INTO entry_events(entry_id, action, kind, title, repo, source, private, at, app) VALUES(?,?,?,?,?,?,?,?,?)')
-    .run(row.id, action, row.kind, row.title, row.repo || null, source || app || null, row.private ? 1 : 0, now(), app || null);
+  const cur = db.prepare('SELECT kind, approved FROM entries WHERE id = ?').get(row.id) || row; // row itself once deleted
+  db.prepare('INSERT INTO entry_events(entry_id, action, kind, title, repo, source, private, at, app, unapproved) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .run(row.id, action, row.kind, row.title, row.repo || null, source || app || null, row.private ? 1 : 0, now(), app || null, isPending(cur) ? 1 : 0);
 }
 
 // The single word that best describes an update, for the activity log.
@@ -275,12 +293,12 @@ export function createEntry({ kind = 'note', title, body = '', tags = '', repo =
   if (!KINDS.includes(kind)) throw new Error(`kind must be one of ${KINDS.join(', ')}`);
   if (!title || !String(title).trim()) throw new Error('title is required');
   const t = now();
-  const { lastInsertRowid } = db.prepare(`INSERT INTO entries(kind, title, body, tags, repo, source, status, pinned, private, created_at, updated_at, created_by, updated_by)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(kind, String(title).trim(), body, normTags(tags), repo || null, source || app || null, status, pinned ? 1 : 0, priv ? 1 : 0, t, t, app || null, app || null);
+  const { lastInsertRowid } = db.prepare(`INSERT INTO entries(kind, title, body, tags, repo, source, status, pinned, private, created_at, updated_at, created_by, updated_by, approved)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(kind, String(title).trim(), body, normTags(tags), repo || null, source || app || null, status, pinned ? 1 : 0, priv ? 1 : 0, t, t, app || null, app || null, kind === 'instruction' && !isOwner(app) ? 0 : 1);
   const row = getEntry(lastInsertRowid);
-  logEvent('added', row, { app, source });
+  logEvent(row.pending ? 'proposed' : 'added', row, { app, source });
   notifyChange('entry');
-  return row;
+  return row.pending ? { ...row, message: WAITING_NOTE } : row;
 }
 
 export const getEntry = (id) => rowOut(db.prepare('SELECT * FROM entries WHERE id = ?').get(id));
@@ -288,20 +306,82 @@ export const getEntry = (id) => rowOut(db.prepare('SELECT * FROM entries WHERE i
 /**
  * includePrivate=false treats private entries as missing, so an agent can't read or edit one by guessing its id.
  * by: the verified caller making the change (connection slug, 'web' or 'shared-token'), recorded on the entry and in the log.
+ * An app's change to an approved instruction is only stored as a proposal; pinning is the exception (it changes no text).
  */
 export function updateEntry(id, patch, { includePrivate = false, by = null } = {}) {
   const cur = db.prepare('SELECT * FROM entries WHERE id = ?').get(id);
   if (!cur || (cur.private && !includePrivate)) throw new Error(`No entry ${id}`);
-  const next = { ...cur };
+  let next = { ...cur };
   for (const f of ['kind', 'title', 'body', 'repo', 'source', 'status']) if (patch[f] !== undefined) next[f] = patch[f];
   if (patch.tags !== undefined) next.tags = normTags(patch.tags);
   if (patch.pinned !== undefined) next.pinned = patch.pinned ? 1 : 0;
   if (patch.private !== undefined) next.private = patch.private ? 1 : 0;
   if (!KINDS.includes(next.kind)) throw new Error(`kind must be one of ${KINDS.join(', ')}`);
+  if (!isOwner(by)) {
+    if (cur.kind === 'instruction' && cur.approved) {
+      if (REVIEW_FIELDS.some((f) => patch[f] !== undefined)) proposeChange(cur, next, patch, by);
+      next = { ...cur, pinned: next.pinned };
+    } else if (next.kind === 'instruction') next.approved = 0; // new text, or a note turned into an instruction
+  } else if (cur.kind !== 'instruction') next.approved = 1; // the owner makes it an instruction
   const action = updateAction(cur, next);
-  db.prepare(`UPDATE entries SET kind=?, title=?, body=?, tags=?, repo=?, source=?, status=?, pinned=?, private=?, updated_at=?, updated_by=? WHERE id=?`)
-    .run(next.kind, next.title, next.body, next.tags, next.repo, next.source, next.status, next.pinned, next.private, now(), action ? (by || cur.updated_by) : cur.updated_by, id);
+  if (action || isOwner(by) || cur.kind !== 'instruction' || !cur.approved) saveEntry(cur, next, action, by);
   if (action) logEvent(action, next, { app: by });
+  notifyChange('entry');
+  const row = getEntry(id);
+  const message = isOwner(by) ? null : row.pending ? WAITING_NOTE : row.changeProposed ? CHANGE_NOTE : null;
+  return message ? { ...row, message } : row;
+}
+
+function saveEntry(cur, next, action, by) {
+  const proposal = next.kind === 'instruction' ? db.prepare('SELECT proposal FROM entries WHERE id = ?').get(cur.id).proposal : null;
+  db.prepare(`UPDATE entries SET kind=?, title=?, body=?, tags=?, repo=?, source=?, status=?, pinned=?, private=?, approved=?, proposal=?, updated_at=?, updated_by=? WHERE id=?`)
+    .run(next.kind, next.title, next.body, next.tags, next.repo, next.source, next.status, next.pinned, next.private, next.approved, proposal,
+      now(), action ? (by || cur.updated_by) : cur.updated_by, cur.id);
+}
+
+/** Store an app's change to an approved instruction. The same app adds to its proposal; another app's replaces it. */
+function proposeChange(cur, next, patch, by) {
+  const old = cur.proposal ? JSON.parse(cur.proposal) : null;
+  const mine = old && old.by === by;
+  const wanted = { ...(mine ? old.patch : {}) };
+  for (const f of REVIEW_FIELDS) if (patch[f] !== undefined) wanted[f] = next[f];
+  for (const f of Object.keys(wanted)) if ((wanted[f] ?? '') === (cur[f] ?? '')) delete wanted[f];
+  const empty = !Object.keys(wanted).length;
+  if (empty && !mine) return;
+  db.prepare('UPDATE entries SET proposal = ? WHERE id = ?').run(empty ? null : JSON.stringify({ patch: wanted, by, at: now() }), cur.id);
+  if (!empty) logEvent('proposed_change', cur, { app: by });
+}
+
+// Identifies exactly what the owner was shown, so an app can't swap the text just before the click.
+const reviewRev = (r) => crypto.createHash('sha256').update(JSON.stringify([r.approved, r.proposal, ...REVIEW_FIELDS.map((f) => r[f])])).digest('hex').slice(0, 24);
+const WAITING = "(proposal IS NOT NULL OR (kind = 'instruction' AND approved = 0 AND status <> 'archived'))";
+
+/** What waits for the owner, for the web UI only: new instructions, and changes to approved ones. */
+export function reviews() {
+  const who = appResolver();
+  return db.prepare(`SELECT * FROM entries WHERE ${WAITING} ORDER BY updated_at DESC`).all().map((r) => {
+    const p = r.proposal ? JSON.parse(r.proposal) : null;
+    return { id: r.id, type: p ? 'change' : 'new', title: r.title, body: r.body, tags: r.tags, repo: r.repo, private: !!r.private,
+      by: who(p ? p.by : r.updated_by), at: p ? p.at : r.updated_at, rev: reviewRev(r),
+      changes: p ? Object.entries(p.patch).map(([field, to]) => ({ field, from: r[field], to })) : [] };
+  });
+}
+export const reviewCount = ({ includePrivate = true } = {}) =>
+  db.prepare(`SELECT count(*) n FROM entries WHERE ${WAITING} ${includePrivate ? '' : 'AND private = 0'}`).get().n;
+
+/** The owner's answer. A rejected new instruction is archived (still never shown to agents); a rejected change is dropped. */
+export function reviewEntry(id, { action, rev } = {}, { by = null } = {}) {
+  if (!isOwner(by)) throw new Error('Only the signed-in web UI can approve instructions');
+  if (!['approve', 'reject'].includes(action)) throw new Error('action must be approve or reject');
+  const cur = db.prepare(`SELECT * FROM entries WHERE id = ? AND ${WAITING}`).get(id);
+  if (!cur) throw new Error('Nothing is waiting for approval here');
+  if (rev !== reviewRev(cur)) throw new Error('This changed after you opened it. Check the new version, then decide.');
+  const ok = action === 'approve';
+  const patch = cur.proposal ? (ok ? JSON.parse(cur.proposal).patch : {}) : (ok ? { approved: 1 } : { status: 'archived' });
+  db.prepare('UPDATE entries SET proposal = NULL WHERE id = ?').run(id);
+  const next = { ...cur, ...patch };
+  if (ok || !cur.proposal) saveEntry(cur, next, 'reviewed', by);
+  logEvent(ok ? 'approved' : 'rejected', next, { app: by });
   notifyChange('entry');
   return getEntry(id);
 }
@@ -315,9 +395,13 @@ export function deleteEntry(id, { by = null } = {}) {
   return true;
 }
 
-/** Private entries are left out unless includePrivate is true (web UI, or a bearer-token MCP call that asks). */
-export function listEntries({ kind, tag, repo, status, source, app, q, limit = 50, includePrivate = false } = {}) {
+/**
+ * Private entries are left out unless includePrivate is true (web UI, or a bearer-token MCP call that asks).
+ * Instructions nobody approved are left out unless includePending is true (web UI only).
+ */
+export function listEntries({ kind, tag, repo, status, source, app, q, limit = 50, includePrivate = false, includePending = false } = {}) {
   const where = [];
+  if (!includePending) where.push(NOT_PENDING);
   const args = [];
   if (!includePrivate) where.push('private = 0');
   if (kind) { where.push('kind = ?'); args.push(kind); }
@@ -358,6 +442,8 @@ export function contextBundle({ repo = null, activityDays = 14, includePrivate =
 
   section('Profile', entries({ kind: 'profile', limit: 20 }), entryLine);
   section('Standing instructions (follow these)', entries({ kind: 'instruction', limit: 50 }).filter((e) => e.status !== 'archived'), entryLine);
+  const waiting = reviewCount({ includePrivate });
+  if (waiting) lines.push(`(${waiting} instruction${waiting > 1 ? 's or changes wait' : ' or change waits'} for the owner's approval in the web UI. Not shown here; don't save ${waiting > 1 ? 'them' : 'it'} again.)`, '');
   if (repo) section(`Notes for ${repo}`, entries({ repo, limit: 30 }), entryLine);
   section('Pinned', entries({ limit: 20 }).filter((e) => e.pinned && !['profile', 'instruction'].includes(e.kind)), entryLine);
   section('Recent ideas', entries({ kind: 'idea', status: 'open', limit: 15 }), entryLine);
@@ -664,7 +750,7 @@ export function syncHealth() {
 /* ---------- overview (web UI dashboard; the UI sees private entries, marked) ---------- */
 export function overview() {
   const counts = {};
-  for (const r of db.prepare('SELECT kind, status, count(*) n FROM entries GROUP BY kind, status').all()) {
+  for (const r of db.prepare(`SELECT kind, status, count(*) n FROM entries WHERE ${NOT_PENDING} GROUP BY kind, status`).all()) {
     counts[r.kind] ??= { open: 0, done: 0, archived: 0 };
     counts[r.kind][r.status] = (counts[r.kind][r.status] || 0) + r.n;
   }

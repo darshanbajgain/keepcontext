@@ -157,6 +157,12 @@ if (!hasColumn('entries', 'private')) db.exec('ALTER TABLE entries ADD COLUMN pr
 if (!hasColumn('entries', 'created_by')) db.exec('ALTER TABLE entries ADD COLUMN created_by TEXT');
 if (!hasColumn('entries', 'updated_by')) db.exec('ALTER TABLE entries ADD COLUMN updated_by TEXT');
 if (!hasColumn('entry_events', 'app')) db.exec('ALTER TABLE entry_events ADD COLUMN app TEXT');
+// Instructions from apps wait for the owner (context.js, "approval"). approved = 0: not shown to agents.
+// proposal: JSON { patch, by, at }, an app's change to an approved instruction. Instructions from before this stay approved.
+if (!hasColumn('entries', 'approved')) db.exec('ALTER TABLE entries ADD COLUMN approved INTEGER NOT NULL DEFAULT 1');
+if (!hasColumn('entries', 'proposal')) db.exec('ALTER TABLE entries ADD COLUMN proposal TEXT');
+// unapproved = 1: the change was to an instruction nobody approved, so agents don't get its title from the log.
+if (!hasColumn('entry_events', 'unapproved')) db.exec('ALTER TABLE entry_events ADD COLUMN unapproved INTEGER NOT NULL DEFAULT 0');
 
 export const now = () => new Date().toISOString();
 

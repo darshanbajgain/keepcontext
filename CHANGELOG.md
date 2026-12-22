@@ -4,6 +4,14 @@ All notable changes to KeepContext. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Added
+
+- **Instructions from apps wait for your approval.** Every connected app follows your standing instructions, so an app can now only propose one. New instructions, and changes to approved ones, wait in **Overview → Waiting for your approval**, with the app that sent them and the text before and after. Until you approve, no app sees them and the approved version stays in use. Only the signed-in web UI can approve; app tokens and the admin token can't. Instructions you already have stay approved.
+
+### Changed
+
+- `save_entry` and `update_entry` answer with `pending` or `changeProposed` and a message when an instruction waits for approval. Scripts that add instructions with the admin token need your approval too.
+
 ## [1.1.1] - 2026-12-22
 
 ### Changed

@@ -69,7 +69,7 @@ export function buildMcpServer({ allowPrivate = false, caller = null, base } = {
 
   server.registerTool('save_entry', {
     title: 'KeepContext: Save idea / note / decision',
-    description: 'KeepContext (personal shared memory): Save something every other agent should know: a new idea, a decision, a todo, a note, or a standing instruction.',
+    description: 'KeepContext (personal shared memory): Save something every other agent should know: a new idea, a decision, a todo, a note, or a standing instruction. Instructions are only proposed: no app follows one until the owner approves it in the web UI, so tell the user it is waiting.',
     inputSchema: {
       kind: kind.describe('idea | note | instruction | decision | todo | profile'),
       title: z.string().min(1).describe('One line'),
@@ -85,7 +85,7 @@ export function buildMcpServer({ allowPrivate = false, caller = null, base } = {
 
   server.registerTool('update_entry', {
     title: 'KeepContext: Update entry',
-    description: 'KeepContext (personal shared memory): Edit an entry by id: change text, tags, status (open/done/archived) or pin it.',
+    description: 'KeepContext (personal shared memory): Edit an entry by id: change text, tags, status (open/done/archived) or pin it. Changes to an approved instruction wait for the owner to approve them in the web UI.',
     inputSchema: {
       id: z.number().int(), title: z.string().optional(), body: z.string().optional(), kind: kind.optional(),
       tags: z.array(z.string()).optional(), repo: z.string().optional(), status: z.string().optional(), pinned: z.boolean().optional(),

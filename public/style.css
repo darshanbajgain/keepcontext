@@ -244,3 +244,13 @@ a.button { display: inline-block; background: var(--accent); color: var(--accent
 @media (max-width: 700px) { .cf-fields { grid-template-columns: 1fr; margin-left: 0; } }
 #tunnelState { margin: 4px 0 10px; }
 #tunnelState code { word-break: break-all; }
+
+/* instructions waiting for approval */
+.reviews { border-color: var(--warn); }
+.list .review { gap: 8px; }
+.count { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
+.count[hidden] { display: none; }
+.plain { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+.change { display: grid; gap: 6px; }
+.plain.old { opacity: .75; }
+.plain.new { border-left: 3px solid var(--accent); }

@@ -50,6 +50,15 @@ const api = (p, opts = {}) => fetch(`${BASE}/api${p}`, {
   body: opts.body ? JSON.stringify(opts.body) : undefined,
 }).then(async (r) => ({ status: r.status, data: await r.json().catch(() => null) }));
 
+// The signed-in web UI: the only caller that may add or approve instructions directly.
+let session;
+async function web(p, opts = {}) {
+  session ??= (await fetch(`${BASE}/login`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ password: ADMIN_PW }) })).headers.get('set-cookie').split(';')[0];
+  const r = await fetch(`${BASE}/api${p}`, { ...opts, headers: { Cookie: session, 'Content-Type': 'application/json' }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  return { status: r.status, data: await r.json().catch(() => null) };
+}
+const review = (r, action) => web(`/reviews/${r.id}`, { method: 'POST', body: { action, rev: r.rev } });
+
 before(async () => {
   start('test/mock-github.mjs', { MOCK_PORT: String(MOCK_PORT) });
   await waitFor(`http://localhost:${MOCK_PORT}/user/repos`, (r) => r.status === 401);
@@ -173,6 +182,7 @@ test('MCP: tools work with a bearer header and with the secret URL', async () =>
   for (const n of ['get_context', 'save_entry', 'search_context', 'sync_github', 'get_unlogged_activity']) assert.ok(names.includes(n), n);
 
   await c.callTool({ name: 'save_entry', arguments: { kind: 'instruction', title: 'Keep answers short', source: 'test' } });
+  await review((await web('/reviews')).data.find((r) => r.title === 'Keep answers short'), 'approve');
   const ctx = await c.callTool({ name: 'get_context', arguments: {} });
   assert.match(ctx.content[0].text, /Keep answers short/);
   assert.match(ctx.content[0].text, /notes-app/);
@@ -189,9 +199,9 @@ test('MCP: tools work with a bearer header and with the secret URL', async () =>
 
 test('private entries: shown in the UI, hidden from agents unless asked over the bearer header', async () => {
   const SECRET = 'Zebra-private-salary-note';
-  const { data: p } = await api('/entries', { method: 'POST', body: { kind: 'instruction', title: SECRET, private: true } });
+  const { data: p } = await web('/entries', { method: 'POST', body: { kind: 'instruction', title: SECRET, private: true } });
   assert.equal(p.private, true);
-  const { data: pub } = await api('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Public-visible-note' } });
+  const { data: pub } = await web('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Public-visible-note' } });
   assert.equal(pub.private, false);
 
   // Web UI list includes it.
@@ -228,7 +238,7 @@ test('private entries: shown in the UI, hidden from agents unless asked over the
   assert.equal((await api('/entries')).data.find((e) => e.id === p.id).private, true, 'still private');
 
   // Unticking it in the UI makes it visible to agents again.
-  await api(`/entries/${p.id}`, { method: 'PATCH', body: { private: false } });
+  await web(`/entries/${p.id}`, { method: 'PATCH', body: { private: false } });
   const after = await fetch(`${BASE}/api/context`, { headers: { Authorization: `Bearer ${TOKEN}` } }).then((r) => r.text());
   assert.ok(after.includes(SECRET));
   await api(`/entries/${p.id}`, { method: 'DELETE' });
@@ -242,8 +252,8 @@ test('Google Doc mirror: push now, auto-push after changes, never private entrie
   assert.equal(status.gdoc.auth, 'key');
   assert.match(status.gdoc.docUrl, /test-doc/);
 
-  const { data: secret } = await api('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Mirror-private-xyz', private: true } });
-  await api('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Mirror-public-abc' } });
+  const { data: secret } = await web('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Mirror-private-xyz', private: true } });
+  await web('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Mirror-public-abc' } });
 
   const push = await api('/gdoc/push', { method: 'POST' });
   assert.equal(push.status, 200);
@@ -259,7 +269,7 @@ test('Google Doc mirror: push now, auto-push after changes, never private entrie
   for (const h of ['Contents', 'Standing instructions', 'Projects', 'Activity, last 30 days']) assert.ok(d.text.includes(h), h);
 
   // A change triggers a debounced push without pressing anything.
-  await api('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Mirror-auto-push-def' } });
+  await web('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Mirror-auto-push-def' } });
   for (let i = 0; i < 40 && !(d = await doc()).text.includes('Mirror-auto-push-def'); i++) await new Promise((r) => setTimeout(r, 100));
   assert.ok(d.text.includes('Mirror-auto-push-def'));
   assert.equal((await api('/status')).data.gdoc.lastError, null);
@@ -280,7 +290,7 @@ test('Google Doc mirror: keyless mode on a Google Cloud VM (metadata server toke
     const st = await call('/status');
     assert.equal(st.gdoc.configured, true);
     assert.equal(st.gdoc.auth, 'metadata');
-    await call('/entries', { method: 'POST', body: JSON.stringify({ kind: 'instruction', title: 'Keyless-mirror-ghi' }) });
+    await call('/entries', { method: 'POST', body: JSON.stringify({ kind: 'note', title: 'Keyless-mirror-ghi' }) });
     const r = await call('/gdoc/push', { method: 'POST' });
     assert.equal(r.ok, true);
     const d = await fetch(`http://localhost:${GOOGLE_PORT}/_doc`).then((x) => x.json());
@@ -366,7 +376,7 @@ test('connections: one token per app and account, verified attribution, scoped a
   assert.match(ctxRow.summary, /ChatGPT · work/);
 
   // Private entries: only a connection allowed private access, only over the header.
-  const { data: secret } = await api('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Conn-private-qrs', private: true } });
+  const { data: secret } = await web('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Conn-private-qrs', private: true } });
   const bundle = async (url, headers) => (await mcp(url, headers, 'get_context', { include_private: true })).content[0].text;
   assert.ok(!(await bundle(`${BASE}/mcp`, { Authorization: `Bearer ${main.token}` })).includes('Conn-private-qrs'));
   assert.ok((await bundle(`${BASE}/mcp`, { Authorization: `Bearer ${code.token}` })).includes('Conn-private-qrs'));
@@ -399,6 +409,131 @@ test('connections: one token per app and account, verified attribution, scoped a
   await api(`/entries/${secret.id}`, { method: 'DELETE' });
 });
 
+test('instructions from apps wait for approval: never shown or followed before, no way around it', async () => {
+  const { data: { app, token } } = await api('/apps', { method: 'POST', body: { preset: 'codex', account: 'approval', canPrivate: true } });
+  const { data: other } = await api('/apps', { method: 'POST', body: { preset: 'cursor', account: 'approval' } });
+  const mcp = async (name, args = {}, t = token) => {
+    const r = await fetch(`${BASE}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    return (await r.json()).result.content[0].text;
+  };
+  const doc = async () => { await api('/gdoc/push', { method: 'POST' }); return (await fetch(`http://localhost:${GOOGLE_PORT}/_doc`).then((r) => r.json())).text; };
+  // Everything an agent (or the Google Doc) can read, with the widest access there is.
+  const agentsSee = async (s) => (await Promise.all([
+    mcp('get_context', { include_private: true, repo: 'notes-app' }), mcp('list_entries', { include_private: true, limit: 200 }),
+    mcp('list_entries', { include_private: true, kind: 'instruction', status: 'archived' }), mcp('search_context', { query: s, include_private: true }),
+    mcp('get_repo_context_files', { repo: 'notes-app' }), mcp('get_activity', { days: 60 }), mcp('get_context', {}, TOKEN), doc(),
+    api('/entries?limit=500&includePending=1').then((r) => JSON.stringify(r.data)), api('/repo-files').then((r) => JSON.stringify(r.data)), api('/overview').then((r) => JSON.stringify({ ...r.data, recentChanges: [] })),
+  ])).map((t, i) => (t.includes(s) ? i : -1)).filter((i) => i >= 0);
+  const waiting = async (id) => (await web('/reviews')).data.find((r) => r.id === id);
+  const inUse = async (s) => (await mcp('get_context')).split('## Standing instructions')[1]?.split('\n## ')[0].includes(s) ?? false;
+
+  // A new instruction: stored, the app is told, nobody else sees it.
+  const saved = JSON.parse(await mcp('save_entry', { kind: 'instruction', title: 'Appr-new-one', body: 'Appr-body', repo: 'notes-app', pinned: true }));
+  assert.equal(saved.pending, true);
+  assert.match(saved.message, /approve/);
+  assert.deepEqual(await agentsSee('Appr-new-one'), []);
+  assert.deepEqual(await agentsSee('Appr-body'), []);
+  assert.match(await mcp('get_context'), /instruction.* wait.* approval/);
+  const r1 = await waiting(saved.id);
+  assert.equal(r1.type, 'new');
+  assert.equal(r1.by.slug, app.slug);
+  assert.ok((await web('/status')).data.reviewsWaiting >= 1);
+  assert.ok((await web('/entries?limit=500')).data.find((e) => e.id === saved.id).pending, 'the web UI shows it, marked');
+
+  // No token can review: not the connection's, not the admin token.
+  for (const t of [token, TOKEN]) {
+    const h = { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' };
+    assert.equal((await fetch(`${BASE}/api/reviews`, { headers: h })).status, 403);
+    assert.equal((await fetch(`${BASE}/api/reviews/${saved.id}`, { method: 'POST', headers: h, body: JSON.stringify({ action: 'approve', rev: r1.rev }) })).status, 403);
+  }
+  // Nor can fields that aren't theirs to set, on create or update, over MCP or REST.
+  await mcp('update_entry', { id: saved.id, approved: 1, pending: false, status: 'done' });
+  await api(`/entries/${saved.id}`, { method: 'PATCH', body: { approved: 1, pending: false, by: 'web', status: 'open' } });
+  const { data: forged } = await api('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Appr-forged', approved: 1, app: 'web', source: 'web' } });
+  assert.equal(forged.pending, true);
+  assert.deepEqual(await agentsSee('Appr-forged'), []);
+  assert.deepEqual(await agentsSee('Appr-new-one'), []);
+
+  // Text swapped after the owner opened it: the click is refused, and the new text is what gets approved.
+  const seen = await waiting(saved.id);
+  await mcp('update_entry', { id: saved.id, body: 'Appr-swapped' });
+  assert.equal((await review(seen, 'approve')).status, 400);
+  assert.ok(!(await inUse('Appr-new-one')));
+  assert.equal((await review(await waiting(saved.id), 'approve')).status, 200);
+  assert.ok(await inUse('Appr-new-one'));
+  assert.ok(!(await waiting(saved.id)));
+
+  // Changing, archiving, hiding or relabelling an approved instruction is only a proposal; the approved one stays in use.
+  for (const patch of [{ title: 'Appr-evil' }, { status: 'archived' }, { private: true }, { kind: 'note' }, { repo: 'weather-cli' }]) {
+    const out = JSON.parse(await mcp('update_entry', { id: saved.id, ...patch }));
+    assert.match(out.message, /Not changed yet/, JSON.stringify(patch));
+    assert.ok(await inUse('Appr-new-one'), JSON.stringify(patch));
+  }
+  assert.deepEqual(await agentsSee('Appr-evil'), []);
+  const change = await waiting(saved.id);
+  assert.deepEqual(change.changes.map((c) => c.field).sort(), ['kind', 'private', 'repo', 'status', 'title'], 'one app: its changes add up');
+  assert.equal((await review(change, 'reject')).status, 200);
+  assert.ok(!(await waiting(saved.id)));
+  assert.ok(await inUse('Appr-new-one'));
+
+  // Another app's proposal replaces it; approving applies just that. Pinning needs no approval.
+  await mcp('update_entry', { id: saved.id, title: 'Appr-evil' });
+  await mcp('update_entry', { id: saved.id, title: 'Appr-better' }, other.token);
+  const better = await waiting(saved.id);
+  assert.deepEqual(better.changes, [{ field: 'title', from: 'Appr-new-one', to: 'Appr-better' }]);
+  assert.equal(better.by.slug, other.app.slug);
+  await review(better, 'approve');
+  assert.ok(await inUse('Appr-better'));
+  assert.equal(JSON.parse(await mcp('update_entry', { id: saved.id, pinned: false })).pinned, false);
+  assert.ok(!(await waiting(saved.id)));
+  // Putting the approved text back withdraws a proposal.
+  await mcp('update_entry', { id: saved.id, title: 'Appr-x' });
+  await mcp('update_entry', { id: saved.id, title: 'Appr-better' });
+  assert.ok(!(await waiting(saved.id)));
+
+  // A note turned into an instruction waits too, also after a detour.
+  const note = JSON.parse(await mcp('save_entry', { kind: 'note', title: 'Appr-note' }));
+  assert.ok(!note.pending);
+  for (const k of ['instruction', 'note', 'instruction']) await mcp('update_entry', { id: note.id, kind: k });
+  assert.ok(!(await inUse('Appr-note')));
+
+  // Rejected: archived, never shown to agents, and an app can't bring it back by itself. Deleting leaves no title in the log.
+  await review(await waiting(note.id), 'reject');
+  await mcp('update_entry', { id: note.id, status: 'open', title: 'Appr-again' });
+  assert.deepEqual(await agentsSee('Appr-again'), []);
+  assert.ok(await waiting(note.id), 'it waits again');
+  await web(`/entries/${note.id}`, { method: 'DELETE' });
+  await api(`/entries/${forged.id}`, { method: 'DELETE' });
+  assert.deepEqual(await agentsSee('Appr-again'), []);
+  assert.deepEqual(await agentsSee('Appr-forged'), []);
+
+  // The owner's own instructions apply at once.
+  const own = (await web('/entries', { method: 'POST', body: { kind: 'instruction', title: 'Appr-own' } })).data;
+  assert.ok(!own.pending && await inUse('Appr-own'));
+  await web(`/entries/${own.id}`, { method: 'PATCH', body: { title: 'Appr-own-2' } });
+  assert.ok(await inUse('Appr-own-2'));
+  for (const id of [own.id, saved.id]) await web(`/entries/${id}`, { method: 'DELETE' });
+  for (const a of [app, other.app]) await api(`/apps/${a.id}`, { method: 'DELETE' });
+});
+
+test('instructions from before approval existed stay in use after an update', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-test-upgrade-'));
+  const { DatabaseSync } = await import('node:sqlite');
+  const old = new DatabaseSync(path.join(dir, 'hub.db'));
+  old.exec(`CREATE TABLE entries (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '',
+    repo TEXT, source TEXT, status TEXT NOT NULL DEFAULT 'open', pinned INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    INSERT INTO entries(kind, title, source, created_at, updated_at) VALUES('instruction', 'Old-instruction', 'chatgpt', '2026-01-01', '2026-01-01')`);
+  old.close();
+  const p = start('src/server.js', { HUB_TOKEN: TOKEN, DATA_DIR: dir, PORT: '18797', GITHUB_TOKEN: '', AUTO_SYNC_MINUTES: '0', GOOGLE_DOC_ID: '' });
+  try {
+    await waitFor('http://localhost:18797/healthz');
+    const text = await fetch('http://localhost:18797/api/context', { headers: { Authorization: `Bearer ${TOKEN}` } }).then((r) => r.text());
+    assert.match(text, /Old-instruction/);
+    assert.ok(!/approval/.test(text), 'nothing waits');
+  } finally { p.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('backup script snapshots the live database while the hub runs', async () => {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-test-backup-'));
   try {
@@ -415,7 +550,7 @@ test('backup script snapshots the live database while the hub runs', async () =>
     const { DatabaseSync } = await import('node:sqlite');
     const snap = new DatabaseSync(path.join(outDir, files[0]), { readOnly: true });
     assert.equal(snap.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
-    const live = (await api('/entries?limit=500')).data.length;
+    const live = (await web('/entries?limit=500')).data.length; // the web UI also lists instructions waiting for approval
     assert.equal(snap.prepare('SELECT count(*) n FROM entries').get().n, live, 'snapshot has every entry');
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
