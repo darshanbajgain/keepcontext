@@ -141,6 +141,26 @@ test('projects keep your own notes across syncs', async () => {
   assert.equal(p.status, 'active');
 });
 
+test('hidden repos stay out of the activity log, the work log rows and the context bundle', async () => {
+  const github = (rows) => rows.filter((r) => r.repo === 'notes-app' && r.type !== 'Task');
+  const log = async (q = '') => github((await api(`/activity?days=60${q}`)).data);
+  const unlogged = async () => github((await api('/activity/unlogged')).data.events);
+  const inBundle = async () => (await (await fetch(`${BASE}/api/context`, { headers: { Authorization: `Bearer ${TOKEN}` } })).text()).includes(' · notes-app · ');
+  const before = await log();
+  assert.ok(before.some((r) => r.type === 'Commits') && before.some((r) => r.type.startsWith('PR')), 'has commit and PR rows');
+  assert.ok((await unlogged()).length);
+  assert.ok(await inBundle());
+
+  await api('/projects/notes-app', { method: 'PATCH', body: { hidden: true } });
+  assert.equal((await log()).length, 0, 'left out of the activity log');
+  assert.equal((await unlogged()).length, 0, 'left out of the work log rows');
+  assert.ok(!(await inBundle()), 'left out of the context bundle');
+  assert.deepEqual(await log('&repo=notes-app'), before, 'still there when asked for by name');
+
+  await api('/projects/notes-app', { method: 'PATCH', body: { hidden: false } });
+  assert.deepEqual(await log(), before, 'back after showing it again');
+});
+
 test('MCP: tools work with a bearer header and with the secret URL', async () => {
   const c = new Client({ name: 'test', version: '1' });
   await c.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {

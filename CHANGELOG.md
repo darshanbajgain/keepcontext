@@ -4,9 +4,15 @@ All notable changes to KeepContext. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-22
+
 ### Changed
 
 - ChatGPT setup steps match ChatGPT's current screens: Plugins → Add → **Add custom MCP server** (Server URL, No authentication), then Allow all tools.
+
+### Fixed
+
+- Repos hidden in the Projects tab are left out of the activity log, the work log rows and the recent activity in `get_context` too. They still show when an app asks for that repo by name.
 
 ## [1.1.0] - 2026-11-06
 
@@ -57,7 +63,8 @@ First public version: one self-hosted memory for every AI app, with tasks any ap
 
 - Dependencies updated: body-parser (high) and fast-uri (moderate) advisories fixed.
 
-[Unreleased]: https://github.com/darshanbajgain/keepcontext/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/darshanbajgain/keepcontext/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/darshanbajgain/keepcontext/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/darshanbajgain/keepcontext/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/darshanbajgain/keepcontext/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/darshanbajgain/keepcontext/releases/tag/v1.0.0
