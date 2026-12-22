@@ -47,8 +47,10 @@ function summarize(messages) {
  */
 export function activity({ days = 60, repo = null, sinceDay = null } = {}) {
   const cutoff = new Date(Date.now() - days * 864e5).toISOString();
+  // Repos hidden in the Projects tab stay out of the log (and so out of the work log rows), unless asked for by name.
+  const notHidden = repo ? '' : 'AND repo NOT IN (SELECT name FROM repos WHERE hidden = 1)';
   const commits = db.prepare(
-    `SELECT repo, date_utc, message FROM commits WHERE date_utc >= ? ${repo ? 'AND repo = ?' : ''} ORDER BY date_utc DESC`,
+    `SELECT repo, date_utc, message FROM commits WHERE date_utc >= ? ${repo ? 'AND repo = ?' : ''} ${notHidden} ORDER BY date_utc DESC`,
   ).all(...(repo ? [cutoff, repo] : [cutoff]));
 
   const byDay = new Map();
@@ -66,7 +68,7 @@ export function activity({ days = 60, repo = null, sinceDay = null } = {}) {
     });
   }
 
-  const prs = db.prepare(`SELECT * FROM prs WHERE updated_at >= ? ${repo ? 'AND repo = ?' : ''}`).all(...(repo ? [cutoff, repo] : [cutoff]));
+  const prs = db.prepare(`SELECT * FROM prs WHERE updated_at >= ? ${repo ? 'AND repo = ?' : ''} ${notHidden}`).all(...(repo ? [cutoff, repo] : [cutoff]));
   for (const p of prs) {
     const push = (type, ts) => ts && ts >= cutoff && events.push({
       key: `${type.toLowerCase().replace(' ', '-')}:${p.repo}:${p.number}`, date: localDay(ts), ts, repo: p.repo,

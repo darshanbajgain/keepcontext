@@ -8,6 +8,10 @@ All notable changes to KeepContext. The format follows [Keep a Changelog](https:
 
 - ChatGPT setup steps match ChatGPT's current screens: Plugins → Add → **Add custom MCP server** (Server URL, No authentication), then Allow all tools.
 
+### Fixed
+
+- Repos hidden in the Projects tab are left out of the activity log, the work log rows and the recent activity in `get_context` too. They still show when an app asks for that repo by name.
+
 ## [1.1.0] - 2026-11-06
 
 ### Added
