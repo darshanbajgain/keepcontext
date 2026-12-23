@@ -45,9 +45,9 @@ export function buildMcpServer({ allowPrivate = false, caller = null, base } = {
 
   server.registerTool('search_context', {
     title: 'KeepContext: Search context',
-    description: 'KeepContext (personal shared memory): Full-text search over ideas, notes, instructions, decisions and todos.',
+    description: 'KeepContext (personal shared memory): Full-text search over ideas, notes, instructions, decisions and todos, best match first. Finds word forms (payment, payments). If no entry has every word, returns the closest ones, so check that they fit.',
     inputSchema: {
-      query: z.string().describe('Words to search for'),
+      query: z.string().describe('The few words that matter most, or a short question'),
       kind: kind.optional(),
       limit: z.number().int().min(1).max(100).optional(),
       include_private: includePrivate,

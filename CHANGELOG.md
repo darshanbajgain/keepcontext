@@ -4,6 +4,11 @@ All notable changes to KeepContext. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Added
+
+- **Better search**, in the web UI and for apps (`search_context`): the best match comes first (a title counts more than a passing mention), word forms (payment, payments), accents and short questions work, and if no entry has every word you get the closest ones. Everything the old search found is still found. The index lives in memory, so the database file doesn't change. Node builds without SQLite FTS5 (some older 22.x) keep a basic search; `search` in `/api/status` says which one runs.
+- **Archive** button on entries. Instructions offer it instead of Mark done, because apps keep following an instruction until it's archived.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

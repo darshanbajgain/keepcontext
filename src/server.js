@@ -12,6 +12,7 @@ import { gdocStatus, pushGdoc, startGdocMirror } from './gdoc.js';
 import { limiter } from './ratelimit.js';
 import * as S from './settings.js';
 import * as T from './tunnel.js';
+import { fullText } from './search.js';
 import { seedDemo, DEMO_PASSWORD } from './demo.js';
 
 const DEMO = process.env.DEMO === '1';
@@ -246,6 +247,7 @@ api.get('/status', wrap((req) => ({
   },
   sync: ctx.syncHealth(),
   reviewsWaiting: ctx.reviewCount(),
+  search: fullText ? 'full-text' : 'basic', // basic: this Node build has no FTS5
 })));
 api.get('/sync-runs', wrap((req) => ctx.syncRuns({ limit: req.query.limit, notable: req.query.notable === '1' })));
 api.post('/sync', wrap(() => syncGithub()));

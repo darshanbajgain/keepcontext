@@ -356,6 +356,17 @@ const KINDS = ['idea', 'note', 'decision', 'todo', 'instruction', 'profile'];
 $('#kindFilter').innerHTML += KINDS.map((k) => `<option>${k}</option>`).join('');
 const filters = { tag: '' };
 let allEntries = [];
+let hits = null; // ids found by the server for the search box, best first; null = no search
+let searchNo = 0;
+async function runSearch() {
+  const q = $('#q').value.trim(), no = ++searchNo;
+  try {
+    const found = q ? (await api(`/entries?limit=500&q=${encodeURIComponent(q)}`)).map((e) => e.id) : null;
+    if (no !== searchNo) return; // a newer search started meanwhile
+    hits = found;
+  } catch (e) { if (no === searchNo) toast(e.message, true); return; }
+  renderEntries();
+}
 
 async function loadContext() {
   const [entries, bundle] = await Promise.all([api('/entries?limit=500'), api('/context')]);
@@ -372,16 +383,16 @@ async function loadContext() {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([preset, list]) => (list.length > 1 ? opt(`preset:${preset}`, `All ${list[0].name.split(' · ')[0]}`) : '')
       + list.sort((x, y) => x.name.localeCompare(y.name)).map((a) => opt(a.slug, a.name)).join('')).join('');
-  renderEntries();
+  await runSearch();
 }
 
-// Filtering happens in the browser: the full list is small and already loaded.
+// The server ranks a search; the other filters happen in the browser: the full list is small and already loaded.
 function renderEntries() {
-  const q = $('#q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const kind = $('#kindFilter').value, st = $('#statusFilter').value, src = $('#sourceFilter').value;
   const byApp = (e) => !src || [e.createdBy, e.updatedBy].some((a) => a && (src.startsWith('preset:') ? a.preset === src.slice(7) : a.slug === src));
-  const base = allEntries.filter((e) => (!kind || e.kind === kind) && (!st || e.status === st) && byApp(e)
-    && q.every((w) => `${e.title} ${e.body} ${e.tags.join(' ')} ${e.repo || ''}`.toLowerCase().includes(w)));
+  const byId = hits && new Map(allEntries.map((e) => [e.id, e]));
+  const found = hits ? hits.map((id) => byId.get(id)).filter(Boolean) : allEntries;
+  const base = found.filter((e) => (!kind || e.kind === kind) && (!st || e.status === st) && byApp(e));
   const tagCounts = {};
   for (const e of base) for (const t of e.tags) tagCounts[t] = (tagCounts[t] || 0) + 1;
   const list = filters.tag ? base.filter((e) => e.tags.includes(filters.tag)) : base;
@@ -390,7 +401,7 @@ function renderEntries() {
     + (filters.tag && !tagCounts[filters.tag] ? `<button class="chip on" data-tag="${esc(filters.tag)}">#${esc(filters.tag)} ×</button>` : '');
   $('#entryCount').textContent = `${list.length} of ${allEntries.length}`;
   $('#listTitle').textContent = listTitle(kind, st, src ? $('#sourceFilter').selectedOptions[0]?.textContent : '', filters.tag);
-  $('#clearFilters').hidden = !(q.length || kind || st !== 'open' || src || filters.tag);
+  $('#clearFilters').hidden = !($('#q').value.trim() || kind || st !== 'open' || src || filters.tag);
   $('#entries').innerHTML = list.length ? list.map(entryCard).join('') : '<p class="muted">Nothing matches. Clear a filter, or add something above.</p>';
 }
 
@@ -407,7 +418,8 @@ function entryCard(e) {
       <span class="actions">
         ${(e.pending && e.status !== 'archived') || e.changeProposed ? '<button class="ghost sm" data-goto="overview">Review</button>' : ''}
         <button class="ghost sm" data-act="edit">Edit</button>
-        <button class="ghost sm" data-act="status">${e.status === 'open' ? 'Mark done' : 'Reopen'}</button>
+        ${e.status !== 'open' ? '<button class="ghost sm" data-act="status">Reopen</button>' : e.kind === 'instruction' ? '' : '<button class="ghost sm" data-act="status">Mark done</button>'}
+        ${e.status !== 'archived' ? `<button class="ghost sm" data-act="archive"${e.kind === 'instruction' ? ' title="Apps stop following it"' : ''}>Archive</button>` : ''}
         <button class="ghost sm" data-act="pin">${e.pinned ? 'Unpin' : 'Pin'}</button>
         <button class="ghost sm danger" data-act="delete">Delete</button>
       </span>
@@ -423,11 +435,11 @@ function listTitle(kind, st, src, tag) {
 }
 $('#clearFilters').addEventListener('click', () => {
   $('#q').value = ''; $('#kindFilter').value = ''; $('#statusFilter').value = 'open'; $('#sourceFilter').value = ''; filters.tag = '';
-  renderEntries();
+  runSearch();
 });
 
 let qTimer;
-$('#q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(renderEntries, 150); });
+$('#q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(runSearch, 150); });
 for (const id of ['#kindFilter', '#statusFilter', '#sourceFilter']) $(id).addEventListener('change', renderEntries);
 $('#tagChips').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-tag]'); if (!b) return;
@@ -453,6 +465,7 @@ $('#entries').addEventListener('click', async (ev) => {
     }
     if (act === 'delete') { if (!confirm('Delete this entry?')) return; await api(`/entries/${id}`, { method: 'DELETE' }); }
     if (act === 'status') await api(`/entries/${id}`, { method: 'PATCH', body: { status: e.status === 'open' ? 'done' : 'open' } });
+    if (act === 'archive') await api(`/entries/${id}`, { method: 'PATCH', body: { status: 'archived' } });
     if (act === 'pin') await api(`/entries/${id}`, { method: 'PATCH', body: { pinned: !e.pinned } });
     loadContext();
   } catch (err) { toast(err.message, true); }

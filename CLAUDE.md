@@ -22,6 +22,7 @@ Self-hosted Node app that stores personal context (ideas, notes, decisions, todo
 | `src/db.js` | `node:sqlite` schema (repos, commits, prs, entries, entry_events, apps, tasks, task_checkpoints, logged_events, sync_runs, kv) |
 | `src/github.js` | `syncGithub()`: repos → commits on the default branch since the last sync → PRs updated since then |
 | `src/context.js` | All queries: activity log rows, entries CRUD/search, projects, `contextBundle()`, work log rows, repo context files, continue-anywhere tasks |
+| `src/search.js` | Full-text search over entries: in-memory FTS5 index with triggers, ranking, basic search without FTS5 |
 | `src/gdoc.js` | Google Doc mirror (service-account JWT via `node:crypto`, debounced push of the public bundle) |
 | `src/mcp.js` | MCP tools (one `registerTool` per tool, zod input schemas) |
 | `src/server.js` | Express: auth, rate limits, `/mcp` (stateless Streamable HTTP), `/mcp/k/:token`, `/api/*`, static UI |
