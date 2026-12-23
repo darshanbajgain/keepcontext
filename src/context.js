@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { config } from './config.js';
 import { db, now, kvGet, kvSet, notifyChange } from './db.js';
+import { searchSql } from './search.js';
 
 const KINDS = ['idea', 'note', 'instruction', 'decision', 'todo', 'profile'];
 export { KINDS };
@@ -398,6 +399,7 @@ export function deleteEntry(id, { by = null } = {}) {
 /**
  * Private entries are left out unless includePrivate is true (web UI, or a bearer-token MCP call that asks).
  * Instructions nobody approved are left out unless includePending is true (web UI only).
+ * q: a search (search.js), best match first; without it, pinned first, then newest.
  */
 export function listEntries({ kind, tag, repo, status, source, app, q, limit = 50, includePrivate = false, includePending = false } = {}) {
   const where = [];
@@ -411,17 +413,15 @@ export function listEntries({ kind, tag, repo, status, source, app, q, limit = 5
   // A connection slug (chatgpt-main) or a preset (chatgpt: every ChatGPT account).
   if (app) { where.push("(created_by = ? OR updated_by = ? OR created_by LIKE ? OR updated_by LIKE ?)"); args.push(app, app, `${app}-%`, `${app}-%`); }
   if (tag) { where.push("(',' || tags || ',') LIKE ?"); args.push(`%,${tag.toLowerCase()},%`); }
-  if (q) {
-    for (const word of String(q).toLowerCase().split(/\s+/).filter(Boolean)) {
-      where.push("lower(title || ' ' || body || ' ' || tags || ' ' || coalesce(repo,'')) LIKE ?");
-      args.push(`%${word}%`);
-    }
-  }
-  const sql = `SELECT * FROM entries ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-    ORDER BY pinned DESC, updated_at DESC LIMIT ?`;
+  const s = q ? searchSql(q) : null;
+  const find = (words) => db.prepare(`${s?.with || ''} SELECT entries.* FROM entries ${s?.join || ''}
+    ${where.length || words ? 'WHERE ' + [...where, ...(words ? [words.sql] : [])].join(' AND ') : ''}
+    ORDER BY ${s?.order || ''}pinned DESC, updated_at DESC LIMIT ?`)
+    .all(...(s?.joinArgs || []), ...args, ...(words?.args || []), Math.min(Number(limit) || 50, 500));
+  let rows = find(s?.all);
+  if (!rows.length && s?.any) rows = find(s.any); // no entry has every word: the closest ones
   const who = appResolver();
-  return db.prepare(sql).all(...args, Math.min(Number(limit) || 50, 500))
-    .map((r) => ({ ...rowOut(r), createdBy: who(r.created_by), updatedBy: who(r.updated_by) }));
+  return rows.map((r) => ({ ...rowOut(r), createdBy: who(r.created_by), updatedBy: who(r.updated_by) }));
 }
 
 /* ---------- the bundle every agent loads first ---------- */

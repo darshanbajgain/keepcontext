@@ -75,13 +75,14 @@ flowchart LR
 | `src/db.js` | Opens `data/hub.db` with `node:sqlite`, creates tables, runs guarded column migrations, change events | `db`, `now()`, `kvGet()`, `kvSet()`, `changes`, `notifyChange()` |
 | `src/github.js` | GitHub client (`fetch`, pagination via `Link` header) and `syncGithub()` | `syncGithub()` |
 | `src/context.js` | All queries and formatting: activity log (GitHub + context changes), entries CRUD/search with change history, projects, the agent bundle, work log table, repo context files, overview dashboard data, Google Doc content | `activity()`, `workLogRows()`, `markLogged()`, `projects()`, `updateProject()`, `createEntry()`, `updateEntry()`, `deleteEntry()`, `listEntries()`, `contextBundle()`, `repoContextFiles()`, `overview()`, `syncRuns()`, `syncHealth()`, tasks (`startTask()`, `checkpointTask()`, `listTasks()`, `getTask()`, `resumeTask()`, `finishTask()`, `reopenTask()`), `isGithubRow()`, `mirrorModel()`, connections (`APP_PRESETS`, `createApp()`, `listApps()`, `rotateApp()`, `revokeApp()`, `findAppByToken()`, `touchApp()`), `localDay()`, `KINDS` |
+| `src/search.js` | Full-text search over entries (section 5.7): the in-memory index and the SQL for a search | `searchSql()`, `fullText` |
 | `src/gdoc.js` | Google Doc mirror: service-account sign-in (keyless via the VM metadata server, or a JSON key with a JWT signed by `node:crypto`), renders `mirrorModel()` into Docs formatting requests (`renderDoc()`), debounced auto-push on change events | `startGdocMirror()`, `pushGdoc({ force })`, `gdocStatus()`, `renderDoc()` |
 | `src/mcp.js` | Builds an MCP server per request and registers the 17 tools (zod input schemas, annotations), including the five task tools | `buildMcpServer({ allowPrivate, caller })` |
 | `src/server.js` | Express app: auth, rate limits, login/logout, MCP routes, REST routes, static UI, auto-sync timer | (entry point) |
 | `src/tunnel.js` | Public access: runs `cloudflared` as a child process (quick tunnel, or a named Cloudflare Tunnel with the token passed by environment), reads its address from the output, checks `<address>/healthz` from the internet with growing gaps, restarts it with backoff, starts it again with the server; mode in `kv` or `TUNNEL` | `start()`, `stop()`, `configure()`, `check()`, `status()`, `publicUrl()` |
 | `src/ratelimit.js` | In-memory fixed-window counters (no dependency) used by `server.js` for failed logins, wrong tokens and requests per app | `limiter({ limit, windowMs })` |
 | `public/index.html` | The single-page UI: 8 tabs (Overview with a Get started checklist, Context, Tasks, Activity log with CSV export, Projects, Apps, Repo files, Settings) | |
-| `public/app.js` | Vanilla JS for the UI: `api()` fetch wrapper, tab loaders, Overview dashboard, entry cards (Markdown details, source badge, show more), client-side filters (search, kind, status, source app, tag chips). Context tab layout: filtered list first, add/edit form in a sticky side column, full-width agent-bundle preview below; Overview metric cards open the matching list, Markdown renderer (`mdToHtml`), `esc()` for escaping | |
+| `public/app.js` | Vanilla JS for the UI: `api()` fetch wrapper, tab loaders, Overview dashboard, entry cards (Markdown details, source badge, show more), search ranked by the server, client-side filters (kind, status, source app, tag chips). Context tab layout: filtered list first, add/edit form in a sticky side column, full-width agent-bundle preview below; Overview metric cards open the matching list, Markdown renderer (`mdToHtml`), `esc()` for escaping | |
 | `public/style.css` | Light/dark theme via CSS variables, layout helpers (`.row`, `.grid2`, `.card`, `.pill`) | |
 | `public/login.html` | Password form posting to `/login` (shows the password in demo mode) | |
 | `public/setup.html` | First-run setup form (setup code, name, timezone from the browser, password); shows the admin token once | |
@@ -318,6 +319,15 @@ Design and rationale: `docs/HANDOFF_PLAN.md`. An app that hits its usage limit c
 
 Visibility (`canSeeTask()`): public tasks for everyone; private ones for the web UI, callers allowed private context (header + private access), and connections that worked on the task, never over the secret URL. Activity: one `Task` row per task per day (`task:<id>:<date>`, apps in order, checkpoint count), never for private tasks and never in the work log rows (`isGithubRow()`). UI: **Tasks** tab (filter by status, timeline per task with app badges, done / abandon / reopen), Overview **Active tasks** card (idle after 2 hours without a checkpoint).
 
+### 5.7 Search (`search.js`)
+
+Used by `search_context`, `GET /api/entries?q=` and the search box in the UI, all through `listEntries({ q })`, so the private and approval filters always apply.
+
+- **Index:** a `TEMP` FTS5 table in memory (title, details, tags, repo), filled at start and kept in step by `TEMP` triggers on `entries`. Nothing is added to `hub.db`, so backups, older versions and other SQLite builds are unaffected. 5,000 long entries index in about 0.1 s and a search takes well under 0.1 s.
+- **Matching:** every word must match as a word form (Porter stemming), a prefix, or anywhere inside the text (so "context" finds "KeepContext"). Common words ("what", "the") are ignored. If nothing has every word, entries with any of them are returned. What's typed is always quoted, never FTS syntax.
+- **Order:** `bm25` with title 10, tags 6, repo 4, details 1; matches only inside a word come last; then pinned and newest.
+- **Without FTS5** (some older Node 22 builds): the same matching without word forms or ranking. `/api/status` has `search: 'full-text' | 'basic'`.
+
 ## 6. Security model
 
 Every request is resolved to a **caller** (`resolveCaller()` in `server.js`): `web` (session cookie), `admin` (the shared `HUB_TOKEN`, recorded as "Shared token"), or `app` (a **connection** token: one per app and account, e.g. "ChatGPT · work"). The caller's slug is written on every change (`entries.created_by` / `updated_by`, `entry_events.app`), so attribution comes from the credential, not from what a model writes.
@@ -457,6 +467,7 @@ Principles that stay: business logic only in `context.js` (and a future `tasks.j
 
 ## 13. Change log
 
+- **2026-12-23:** v1.3.0: Full-text search (`src/search.js`, §5.7), `search` in `/api/status`, Archive button.
 - **2026-12-22:** v1.2.0: Instructions from apps wait for approval: `entries.approved`, `entries.proposal`, `entry_events.unapproved`, `GET /api/reviews`, `POST /api/reviews/:id`, `reviewsWaiting` in `/api/status`, Overview card (§5.4).
 - **2026-12-22:** v1.1.1: Hidden repos left out of the activity log, the work log rows and the bundle's recent activity.
 - **2026-11-06:** v1.1.0 released (Public access, task handoff fixes, Node 26 image).

@@ -107,7 +107,7 @@ This lives in your home folder, so every project is covered and nothing is commi
 | Tool | What it does |
 | --- | --- |
 | `get_context` | The bundle to load first: profile, standing instructions, pinned items, recent ideas, decisions and todos, open tasks, projects, recent activity |
-| `search_context`, `list_entries` | Find earlier ideas, notes and decisions |
+| `search_context`, `list_entries` | Find earlier ideas, notes and decisions, best match first |
 | `save_entry`, `update_entry` | Add or edit an idea, note, decision, todo, instruction or profile fact (instructions wait for your approval) |
 | `start_task`, `checkpoint_task` | Start multi-step work (returns a task id and a branch), then record progress after each step |
 | `list_open_tasks`, `resume_task` | See unfinished tasks; continue one from its last checkpoint, or review what other apps did since yours |

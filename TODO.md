@@ -17,7 +17,8 @@
 - [ ] OAuth 2.1 for MCP, so web apps sign in instead of using a secret URL.
 - [ ] MCP `resume` prompt and resources (`context://bundle`).
 - [ ] GitHub compare links per task checkpoint; public tasks in the Google Doc mirror.
-- [ ] Better search (SQLite FTS5, then optional embeddings).
+- [x] Better search (SQLite FTS5).
+- [ ] Optional embeddings, to find related ideas that use other words.
 - [ ] More sources (GitLab, other GitHub accounts) and mirrors (Notion, Markdown).
 - [ ] Postgres option behind a small storage interface.
 - [ ] Pagination and inline editing in the UI.

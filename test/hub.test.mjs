@@ -141,6 +141,63 @@ test('entries CRUD and search', async () => {
   assert.equal(d.data.deleted, true);
 });
 
+test('search: best match first, word forms, questions, inside words, and always in step with edits', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const full = (() => { try { new DatabaseSync(':memory:').exec('CREATE VIRTUAL TABLE t USING fts5(x)'); return true; } catch { return false; } })();
+  assert.equal((await api('/status')).data.search, full ? 'full-text' : 'basic');
+  const add = async (title, body = '', more = {}) => (await api('/entries', { method: 'POST', body: { kind: 'note', title, body, ...more } })).data.id;
+  const find = async (q, more = '') => (await api(`/entries?limit=100&q=${encodeURIComponent(q)}${more}`)).data.map((e) => e.id);
+  const ids = {
+    body: await add('Weekly review', 'Long text that mentions stripe once, among many other things about the week and the plan.', { pinned: true }),
+    title: await add('Stripe payments for the shop', 'Decided to use hosted checkout.'),
+    inside: await add('MyKeepBox release', 'version v1.2.0'),
+    accent: await add('Café visit in Zürich'),
+    nepali: await add('नेपाली भाषामा टिप्पणी'),
+    symbols: await add('Learn C++ and save_entry 100% "quoted"', '', { tags: 'langs' }),
+    secret: await add('Stripe secret salary', '', { private: true }),
+  };
+  try {
+    // The old search (every word somewhere in the text) never finds more than the new one.
+    const all = (await web('/entries?limit=500')).data;
+    for (const q of ['stripe', 'keepbox', 'release v1.2.0', 'c++', 'save_entry', '100%', '"quoted"', 'langs', 'नेपाली', 'trip', 'a', 'week plan', '++', 'ई']) {
+      const old = all.filter((e) => q.toLowerCase().split(' ').every((w) => `${e.title} ${e.body} ${e.tags.join(' ')} ${e.repo || ''}`.toLowerCase().includes(w))).map((e) => e.id);
+      const got = await find(q);
+      assert.deepEqual(old.filter((id) => !got.includes(id)), [], `lost results for ${q}`);
+    }
+    assert.deepEqual(await find('keepbox'), [ids.inside]);
+    assert.deepEqual(await find('100%'), [ids.symbols], '% is a character, not a wildcard');
+    // Anything typed is only ever text, never search syntax.
+    for (const q of ['"', '""', '*', 'AND', 'NOT stripe', 'title:stripe', 'stripe NEAR(', '^', '\\', "'; DROP TABLE entries; --", '-', '   ', 'x'.repeat(5000), 'w '.repeat(500)]) {
+      assert.equal((await api(`/entries?q=${encodeURIComponent(q)}`)).status, 200, q.slice(0, 30));
+    }
+    // A question with no exact match gives the closest entries.
+    assert.ok((await find('What did I decide about stripe?')).includes(ids.title));
+    assert.ok((await find('stripe zzznothing')).includes(ids.title));
+    assert.deepEqual(await find('zzznothing'), []);
+    if (full) {
+      const hits = await find('stripe');
+      assert.ok(hits.indexOf(ids.title) < hits.indexOf(ids.body), 'title before a passing mention, even a pinned one');
+      assert.ok((await find('payment')).includes(ids.title) && (await find('deciding')).includes(ids.title), 'word forms');
+      assert.ok((await find('cafe zurich')).includes(ids.accent), 'accents');
+    }
+    // Filters and privacy hold in every kind of search.
+    assert.deepEqual(await find('stripe', '&kind=todo'), []);
+    const mcpFind = async (query) => {
+      const r = await fetch(`${BASE}/mcp/k/${TOKEN}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_context', arguments: { query, include_private: true } } }) });
+      return JSON.parse((await r.json()).result.content[0].text).map((e) => e.id);
+    };
+    for (const q of ['stripe', 'salary', 'salary zzznothing']) assert.ok(!(await mcpFind(q)).includes(ids.secret), q);
+    assert.ok((await mcpFind('stripe')).includes(ids.title));
+    // Edits and deletes reach the index at once.
+    await api(`/entries/${ids.title}`, { method: 'PATCH', body: { title: 'Paddle for the shop', tags: 'billing' } });
+    assert.ok(!(await find('stripe')).includes(ids.title));
+    assert.deepEqual(await find('paddle billing'), [ids.title]);
+    await api(`/entries/${ids.title}`, { method: 'DELETE' });
+    assert.deepEqual(await find('paddle'), []);
+  } finally { for (const id of Object.values(ids)) await api(`/entries/${id}`, { method: 'DELETE' }); }
+});
+
 test('projects keep your own notes across syncs', async () => {
   await api('/projects/notes-app', { method: 'PATCH', body: { use_for: 'Flagship', status: 'active' } });
   await api('/sync', { method: 'POST' });
