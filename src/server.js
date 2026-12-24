@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -13,6 +14,7 @@ import { limiter } from './ratelimit.js';
 import * as S from './settings.js';
 import * as T from './tunnel.js';
 import { fullText } from './search.js';
+import { autoSave, autoStart, claimSetupCode, createSetupCode } from './auto.js';
 import { seedDemo, DEMO_PASSWORD } from './demo.js';
 
 const DEMO = process.env.DEMO === '1';
@@ -39,6 +41,12 @@ function baseUrl(req) {
   if (config.publicUrlSet && !isLocalUrl(config.publicUrl)) return config.publicUrl;
   const host = req.host || '';
   return /^[a-z0-9.-]+(:\d+)?$/i.test(host) ? `${req.protocol}://${host}` : config.publicUrl;
+}
+
+/** The address coding apps should use: the one the setup command was copied with (localhost stays localhost, a quick tunnel's address changes). */
+function setupBase(req) {
+  const own = /^[a-z0-9.-]+(:\d+)?$/i.test(req.host || '') ? `${req.protocol}://${req.host}` : config.publicUrl;
+  return isLocalUrl(own) || !config.publicUrlSet || isLocalUrl(config.publicUrl) ? own : config.publicUrl;
 }
 
 /* ---------- auth ---------- */
@@ -194,9 +202,9 @@ api.use((req, res, next) => {
   if (res.locals.caller.kind !== 'app') return next();
   const p = req.path;
   const ok = (req.method === 'GET' && (p === '/context' || p === '/entries'))
-    || (req.method === 'POST' && p === '/entries')
+    || (req.method === 'POST' && (p === '/entries' || p === '/auto/start' || p === '/auto/save'))
     || (req.method === 'PATCH' && /^\/entries\/\d+$/.test(p));
-  return ok ? next() : res.status(403).json({ error: 'This connection token can only use /api/context and /api/entries' });
+  return ok ? next() : res.status(403).json({ error: 'This connection token can only use /api/context, /api/entries and /api/auto' });
 });
 // Repo names as GitHub allows them (letters, digits, '.', '-', '_'); anything else is refused, never echoed back.
 const repoParam = (req) => {
@@ -278,6 +286,12 @@ api.delete('/apps/:id', wrap((req) => ctx.revokeApp(Number(req.params.id))));
 api.get('/overview', wrap(() => ctx.overview()));
 // Continue-anywhere tasks (the web UI sees private ones too). Admin and web only, like every route outside /entries.
 const taskViewer = (res) => ({ app: res.locals.caller.slug, includePrivate: canSeePrivate(res.locals.caller) });
+// Automatic checkpoints from the coding apps' hooks (scripts/hook.mjs).
+api.post('/auto/start', wrap((req, res) => autoStart(req.body || {}, taskViewer(res))));
+api.post('/auto/save', wrap((req, res) => autoSave(req.body || {}, taskViewer(res))));
+// A code for the one-command setup creates connections, so only the signed-in web UI can make one.
+api.post('/setup-code', (req, res, next) => (res.locals.caller.kind === 'web' ? next() : res.status(403).json({ error: 'Only the signed-in web UI can start a setup' })),
+  wrap((req) => createSetupCode(req.body || {})));
 api.get('/tasks', wrap((req, res) => ctx.listTasks({ status: req.query.status || 'active', repo: repoParam(req), limit: req.query.limit }, taskViewer(res))));
 api.get('/tasks/:id', wrap((req, res) => ctx.getTask(Number(req.params.id), taskViewer(res))));
 api.post('/tasks/:id/finish', wrap((req, res) => ctx.finishTask(Number(req.params.id), req.body || {}, taskViewer(res))));
@@ -301,6 +315,20 @@ const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'publi
 app.get('/healthz', (req, res) => res.json(DEMO ? { ok: true, demo: true, demoPassword: DEMO_PASSWORD } : { ok: true }));
 // Public helper script (no secrets): curl -fsSL <hub>/connect.sh | bash -s <app>
 app.get('/connect.sh', (req, res) => res.type('text/x-shellscript').set('Cache-Control', 'no-store').send(ctx.connectScript(baseUrl(req))));
+// One-command setup for the coding apps on a computer (no secrets in these files; the code comes from the Apps tab).
+for (const f of ['setup.sh', 'setup.mjs', 'hook.mjs']) {
+  const text = fs.readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8');
+  app.get(`/${f}`, (req, res) => res.type('text/plain').set('Cache-Control', 'no-store').send(text.replaceAll('__HUB_URL__', setupBase(req))));
+}
+app.post('/setup-claim', (req, res) => {
+  const wait = badTokens.blocked(req.ip);
+  if (wait) return tooMany(res, wait);
+  try {
+    const apps = claimSetupCode(req.body || {});
+    if (!apps) { badTokens.hit(req.ip); return res.status(401).json({ error: 'This setup code is wrong, already used or older than 15 minutes. Get a new one in the Apps tab.' }); }
+    res.set('Cache-Control', 'no-store').json({ apps });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
 app.get('/', (req, res) => res.sendFile(path.join(pub, S.setupNeeded() ? 'setup.html' : authed(req) ? 'index.html' : 'login.html')));
 app.use(express.static(pub, { index: false }));
 

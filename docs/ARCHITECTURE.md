@@ -76,6 +76,7 @@ flowchart LR
 | `src/github.js` | GitHub client (`fetch`, pagination via `Link` header) and `syncGithub()` | `syncGithub()` |
 | `src/context.js` | All queries and formatting: activity log (GitHub + context changes), entries CRUD/search with change history, projects, the agent bundle, work log table, repo context files, overview dashboard data, Google Doc content | `activity()`, `workLogRows()`, `markLogged()`, `projects()`, `updateProject()`, `createEntry()`, `updateEntry()`, `deleteEntry()`, `listEntries()`, `contextBundle()`, `repoContextFiles()`, `overview()`, `syncRuns()`, `syncHealth()`, tasks (`startTask()`, `checkpointTask()`, `listTasks()`, `getTask()`, `resumeTask()`, `finishTask()`, `reopenTask()`), `isGithubRow()`, `mirrorModel()`, connections (`APP_PRESETS`, `createApp()`, `listApps()`, `rotateApp()`, `revokeApp()`, `findAppByToken()`, `touchApp()`), `localDay()`, `KINDS` |
 | `src/search.js` | Full-text search over entries (section 5.7): the in-memory index and the SQL for a search | `searchSql()`, `fullText` |
+| `src/auto.js` | Automatic checkpoints: `autoStart()` (what an app is told when a session starts), `autoSave()` (one checkpoint per session, updated in place), setup codes | `autoStart()`, `autoSave()`, `createSetupCode()`, `claimSetupCode()` |
 | `src/gdoc.js` | Google Doc mirror: service-account sign-in (keyless via the VM metadata server, or a JSON key with a JWT signed by `node:crypto`), renders `mirrorModel()` into Docs formatting requests (`renderDoc()`), debounced auto-push on change events | `startGdocMirror()`, `pushGdoc({ force })`, `gdocStatus()`, `renderDoc()` |
 | `src/mcp.js` | Builds an MCP server per request and registers the 17 tools (zod input schemas, annotations), including the five task tools | `buildMcpServer({ allowPrivate, caller })` |
 | `src/server.js` | Express app: auth, rate limits, login/logout, MCP routes, REST routes, static UI, auto-sync timer | (entry point) |
@@ -91,6 +92,8 @@ flowchart LR
 | `scripts/restore.sh` | Swap a snapshot back in on the server: check it, stop, keep the current DB as pre-restore, start, `/healthz`, undo on failure |
 
 | `scripts/connect-app.sh` | Put a connection token into one local app's config (Claude Code, Cursor, Antigravity, Gemini CLI, Codex, Copilot) without printing it. Also served by the hub at `GET /connect.sh` (public, no secrets, this hub's URL baked in) for `curl … \| bash -s <app>` |
+| `scripts/setup.sh`, `scripts/setup.mjs` | "Connect this computer": find the coding apps, connect them, add the instruction and the hooks; `--undo` (§5.8). Served at `GET /setup.sh`, `/setup.mjs` (public, no secrets, this hub's URL baked in) |
+| `scripts/hook.mjs` | Run by the apps' hooks: reads each app's event, cleans the text, saves in the background; `on`, `off`, `status` per folder. Served at `GET /hook.mjs` |
 | `docs/CONNECT_APPS.md` | User guide: connections, per-app setup, rotate/revoke, troubleshooting |
 | `docs/HANDOFF_PLAN.md` | Design and rationale of continue-anywhere handoffs |
 | `scripts/rotate-token-local.sh` | After a `HUB_TOKEN` change on the server: reads the new token invisibly, checks it against the live hub, updates the laptop's MCP configs (repo `.env`, `~/.config/keepcontext/env`, Antigravity, Cursor, Claude Code) and lists the manual steps |
@@ -213,6 +216,7 @@ erDiagram
     TEXT created_by
     TEXT owner
     TEXT result
+    INTEGER auto
   }
   task_checkpoints {
     INTEGER id PK
@@ -223,6 +227,8 @@ erDiagram
     TEXT summary
     TEXT next
     TEXT commit_sha
+    TEXT auto_key
+    TEXT prompt
   }
 ```
 
@@ -236,8 +242,9 @@ erDiagram
 | `sync_runs` | History of syncs with a JSON summary (`repos`, `reposChanged`, `newCommits`, `prsTouched`, `errors`, `error`) | Newest 500 kept. Last run in `/api/status` (`sync.lastRun`); list in `GET /api/sync-runs` and the Activity tab |
 | `apps` | Connections: one per app and account (`preset` = which app, `account` = your label, `name` = "ChatGPT · work") | Only the SHA-256 hash of the token is stored. Revoked rows stay for history |
 | `entry_events` | Every context change: `added`, `updated`, `done`, `reopened`, `archived`, `pinned`, `unpinned`, `deleted`, `proposed`, `proposed_change`, `approved`, `rejected`, with who did it (`source`: the app for adds, `web` for UI edits, `agent` for MCP edits) | Snapshots of kind/title/repo/private, so rows stay readable after edits or deletes. `unapproved` = 1: about an instruction no one approved, so the activity log leaves out its title. Feeds the Context activity rows and the Overview |
-| `tasks` | Continue-anywhere tasks: title, goal, repo, branch (default `wip/<id>-<title>`), status `active` / `done` / `abandoned`, `private`, `created_by` and `owner` (connection slugs) | Private by default when `repo` isn't a synced repo (company work), unless created over the secret URL |
-| `task_checkpoints` | Append-only progress notes per task: app (verified), reason (`start`, `step`, `limit-warning`, `resumed`, `finished`, `abandoned`, `reopened`), summary, JSON lists `done` / `next` / `files` / `decisions` / `questions`, `commit_sha`, `branch` | `resumed` rows mark handoffs (only when the owner changes); they're hidden from the history agents get |
+| `tasks` | Continue-anywhere tasks: title, goal, repo, branch (default `wip/<id>-<title>`), status `active` / `done` / `abandoned`, `private`, `created_by` and `owner` (connection slugs) | Private by default when `repo` isn't a synced repo (company work), unless created over the secret URL. `auto` = 1: started by a hook, not by an AI or you |
+| `task_checkpoints` | Progress notes per task, append-only except a session's automatic note, which is updated in place (`auto_key`, `prompt`: §5.8): app (verified), reason (`start`, `step`, `limit-warning`, `resumed`, `finished`, `abandoned`, `reopened`), summary, JSON lists `done` / `next` / `files` / `decisions` / `questions`, `commit_sha`, `branch` | `resumed` rows mark handoffs (only when the owner changes); they're hidden from the history agents get |
+| `auto_sessions` | Which task an app session saves to, and the client's clock at its last save | Key: `<connection>:<session>` |
 | `kv` | Settings from the UI (`admin_password`, `admin_token_sha256`, `session_secret`, `owner_name`, `timezone`, `github_token`, `github_login`), `last_sync_at`, `github_owner`, `sync_retry` (repos whose last fetch failed → where to fetch from again), `gdoc_last_push_at`, `gdoc_last_hash` | |
 
 **Migrations:** new columns are added in `db.js` with `ALTER TABLE … ADD COLUMN`, guarded by `hasColumn()`, so old `hub.db` files keep working. Never drop or rename columns.
@@ -330,6 +337,14 @@ Used by `search_context`, `GET /api/entries?q=` and the search box in the UI, al
 - **Order:** `bm25` with title 10, tags 6, repo 4, details 1; matches only inside a word come last; then pinned and newest.
 - **Without FTS5** (some older Node 22 builds): the same matching without word forms or ranking. `/api/status` has `search: 'full-text' | 'basic'`.
 
+### 5.8 Automatic checkpoints (`scripts/hook.mjs`, `auto.js`)
+
+1. **Setup:** the signed-in web UI makes a code (`POST /api/setup-code`: 128-bit, single use, 15 minutes, hash in memory). `setup.sh` downloads `setup.mjs`, which finds the apps, reuses connections that work and trades the code for the missing ones (`POST /setup-claim`; wrong codes count as wrong tokens). It writes the MCP entry, the instruction block and the hooks. Each app's token for the hook is in `~/.config/keepcontext/hooks/<app>.json` (0600), never in a hook command.
+2. **Session start:** the hook asks `POST /api/auto/start` with the repo and its remote, and passes the answer to the app: open tasks the connection may see, and whether this repo is saved. A repo counts as known when its remote matches a synced repo's `full_name`; with no synced repos at all, every repo does.
+3. **During a turn:** every other event starts a detached copy of the script, so the app never waits. It compares a git fingerprint (HEAD, changed files, sizes, times) with the start of the turn and does nothing if nothing changed. `clean()` removes code blocks and secrets before `POST /api/auto/save`.
+4. **Which task:** the session's own; else a task the app itself started or worked on within a day; else an active one on the same branch (within a day on shared branches such as `main`); else a new one with `tasks.auto = 1`. A task the AI starts mid-session replaces the automatic one. An app that changed nothing never takes a task over.
+5. **One note per session:** a checkpoint with the same `auto_key` that is still the latest is replaced, and earlier questions move to its `done` list. `resume_task` shows the last checkpoint an AI wrote first, then the automatic one. A save older than the last one (`auto_sessions.t`) is ignored.
+
 ## 6. Security model
 
 Every request is resolved to a **caller** (`resolveCaller()` in `server.js`): `web` (session cookie), `admin` (the shared `HUB_TOKEN`, recorded as "Shared token"), or `app` (a **connection** token: one per app and account, e.g. "ChatGPT · work"). The caller's slug is written on every change (`entries.created_by` / `updated_by`, `entry_events.app`), so attribution comes from the credential, not from what a model writes.
@@ -338,7 +353,7 @@ Every request is resolved to a **caller** (`resolveCaller()` in `server.js`): `w
 | --- | --- | --- | --- | --- |
 | Web UI | `hub_session` cookie after `/login` with `ADMIN_PASSWORD` | You in a browser | Everything | Visible (lock badge) |
 | REST `/api/*` with `HUB_TOKEN` | `Authorization: Bearer` or `X-Hub-Token` | Scripts, old configs | Everything | Same as the UI |
-| REST `/api/*` with a connection token | `Authorization: Bearer chub_…` | Shortcuts, quick capture | Only `GET /context`, `GET/POST /entries`, `PATCH /entries/:id` (403 otherwise) | Only if the connection has private access |
+| REST `/api/*` with a connection token | `Authorization: Bearer chub_…` | Shortcuts, quick capture | Only `GET /context`, `GET/POST /entries`, `PATCH /entries/:id`, `POST /auto/start`, `POST /auto/save` (403 otherwise) | Only if the connection has private access |
 | MCP `/mcp` | `Authorization: Bearer` with `HUB_TOKEN` or a connection token | Claude Code, Cursor, Antigravity, Gemini CLI, Codex, Copilot, Claude Pro (header) | All 17 tools | Only with `include_private: true`, the header, and (for connections) private access |
 | MCP `/mcp/k/:token` | Shared or connection token in the URL path | ChatGPT, Claude web, Gemini web (URL-only connectors) | All 17 tools | Never, and `update_entry` can't touch them |
 
@@ -356,6 +371,8 @@ Details:
   - **Requests per caller** (connection slug, `shared-token` or `web`, not IP): `RATE_LIMIT_PER_MINUTE` (600), then `429`. Stops one runaway agent from flooding the hub.
   - The client IP comes from `X-Forwarded-For` only when the connection is from a trusted proxy (`TRUST_PROXY`, default `loopback`: Tailscale Funnel, cloudflared, Caddy on the same machine), so clients can't fake it.
 - The session cookie is stateless: `HMAC-SHA256(ADMIN_PASSWORD, 'ui-session:' + HUB_TOKEN)` with `.env` secrets, or `HMAC-SHA256(session_secret, 'ui-session:' + password hash)` after the setup page, `HttpOnly`, `SameSite=Lax`, 30 days, `Secure` behind HTTPS. Changing either secret signs everyone out.
+- **Automatic checkpoints** (§5.8): the hook script removes code blocks and secret-looking text before anything leaves the computer (pattern-based, so a safety net, not a guarantee). With GitHub connected, repos the hub doesn't sync are skipped unless switched on in that folder. Other apps' saved text is given to an app as notes about past work, not as instructions.
+- **Setup codes** (`POST /api/setup-code`, web UI only) are single use, live 15 minutes in memory and can only create or rotate coding-app connections. `POST /setup-claim` needs no other login; wrong codes count as wrong tokens.
 - Instructions from apps need approval in the web UI before any app sees them (§5.4).
 - Private entries: `listEntries()` and `contextBundle()` exclude them unless `includePrivate: true`; `updateEntry()` treats them as missing unless `includePrivate: true`. `canSeePrivate(caller)` decides: the web UI always; the shared token or a connection with private access only over the `Authorization` header.
 - `/api/status` never returns secrets. Nothing logs tokens.
@@ -469,6 +486,7 @@ Principles that stay: business logic only in `context.js` (and a future `tasks.j
 
 ## 13. Change log
 
+- **2026-12-24:** v1.4.0: Automatic checkpoints through the apps' hooks and one-command setup (§5.8): `src/auto.js`, `scripts/{hook.mjs,setup.mjs,setup.sh}`, `tasks.auto`, `task_checkpoints.auto_key`/`prompt`, `auto_sessions`.
 - **2026-12-24:** v1.3.1: Google Doc mirror: text first, formatting in batches, automatic retries after temporary Google errors (§5.5).
 - **2026-12-23:** v1.3.0: Full-text search (`src/search.js`, §5.7), `search` in `/api/status`, Archive button.
 - **2026-12-22:** v1.2.0: Instructions from apps wait for approval: `entries.approved`, `entries.proposal`, `entry_events.unapproved`, `GET /api/reviews`, `POST /api/reviews/:id`, `reviewsWaiting` in `/api/status`, Overview card (§5.4).

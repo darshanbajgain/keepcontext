@@ -4,6 +4,33 @@ How to connect ChatGPT, Claude, Gemini, Claude Code, Cursor, Antigravity, Codex,
 
 You do this **once per app** (and per account). After that the app is connected **in every project**, new or old.
 
+## The quick way: all coding apps at once
+
+1. In your hub, open **Apps → Connect this computer → Get the command**.
+2. Paste it into a terminal (Linux or macOS, Node.js 18+). The code in it works once, for 15 minutes.
+3. Restart the apps it lists. **Codex** asks you once to trust the new hooks: open `/hooks` and approve the KeepContext ones.
+
+It changes only files in your home folder, keeps your own settings, and copies each file to `<file>.before-keepcontext` the first time. A connection that already works is kept. Run it again after installing a new app or updating KeepContext. To take the hooks and the instruction out: `curl -fsSL https://YOUR-HUB/setup.sh | bash -s -- --undo`.
+
+ChatGPT, Claude and Gemini on the web can't be set up by a command: see [section 3](#3-set-up-each-app).
+
+### Automatic checkpoints
+
+The apps run a small script (`~/.config/keepcontext/hook.mjs`) from their own hooks:
+
+| When | What happens |
+| --- | --- |
+| You open a project | The app learns about unfinished work there, so "continue" is enough |
+| A turn that changed files ends | Your question, the answer without code blocks, changed file names, branch and commit are saved in a task |
+| A long turn is running | The same, about once a minute |
+| Claude Code hits its usage limit | The task says so. The other apps have no reliable signal for this, so there you have the last save |
+
+- It fills the gap when an AI forgets. It doesn't know the plan, so for bigger work the apps still write their own checkpoints with next steps, and those come first.
+- Text that looks like a password, key or token is removed on your computer. This is a safety net, not a guarantee.
+- **Work projects:** with GitHub connected, only repos your hub syncs are saved. In a project folder, `~/.config/keepcontext/hook.sh off` never saves it, `on` always does, `status` shows what happened last. Without GitHub, every project is saved until you turn it off.
+- An automatic task nobody touches for 7 days closes by itself.
+- Folders without git, cloud agents and web apps aren't covered.
+
 ## 1. How it works
 
 ```

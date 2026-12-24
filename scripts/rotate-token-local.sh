@@ -42,9 +42,11 @@ const setHeader = (file, pick) => {
 const done = [];
 if (setLine(`${repo}/.env`, 'HUB_TOKEN', tok)) done.push('repo .env');
 if (setLine(`${H}/.config/keepcontext/env`, 'HUB_TOKEN', tok)) done.push('~/.config/keepcontext/env (Gemini CLI, Codex, .mcp.json)');
-if (setHeader(`${H}/.gemini/antigravity/mcp_config.json`, (j) => j.mcpServers?.['keepcontext'])) done.push('Antigravity');
+const antigravity = ['config', 'antigravity'].map((d) => setHeader(`${H}/.gemini/${d}/mcp_config.json`, (j) => j.mcpServers?.['keepcontext'])); // new and old location
+if (antigravity.some(Boolean)) done.push('Antigravity');
 if (setHeader(`${H}/.cursor/mcp.json`, (j) => j.mcpServers?.['keepcontext'])) done.push('Cursor');
 console.log('Updated: ' + done.join(', '));
+if (fs.existsSync(`${H}/.config/keepcontext/hooks`)) console.log('Automatic checkpoints: run Apps → Connect this computer again, so they use the new token too.');
 EOF
 
   if command -v claude >/dev/null; then

@@ -560,7 +560,7 @@ function taskOut(t, { checkpoints = false } = {}) {
   const work = cps.filter((c) => c.reason !== 'resumed');
   const last = cps.at(-1);
   return {
-    id: t.id, title: t.title, goal: t.goal, repo: t.repo, branch: t.branch, status: t.status, private: !!t.private,
+    id: t.id, title: t.title, goal: t.goal, repo: t.repo, branch: t.branch, status: t.status, private: !!t.private, auto: !!t.auto,
     createdBy: who(t.created_by), owner: who(t.owner), result: t.result, createdAt: t.created_at, updatedAt: t.updated_at,
     checkpointCount: work.length, chain: appChain(cps, who),
     last: last ? cpOut(last, who) : null,
@@ -571,25 +571,25 @@ function taskOut(t, { checkpoints = false } = {}) {
 }
 // Only a real commit hash is kept: "HEAD" or a branch name would make the review diff point at the wrong code.
 const commitSha = (c) => (typeof c === 'string' && /^[0-9a-f]{7,40}$/i.test(c.trim()) ? c.trim() : null);
-function addCheckpoint(taskId, app, cp) {
+export function addCheckpoint(taskId, app, cp, { autoKey = null, prompt = null } = {}) {
   const at = now();
-  db.prepare(`INSERT INTO task_checkpoints(task_id, app, at, reason, summary, done, next, files, decisions, questions, commit_sha, branch)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(taskId, app, at, cp.reason || 'step', String(cp.summary || '').trim() || '(no summary)',
+  db.prepare(`INSERT INTO task_checkpoints(task_id, app, at, reason, summary, done, next, files, decisions, questions, commit_sha, branch, auto_key, prompt)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(taskId, app, at, cp.reason || 'step', String(cp.summary || '').trim() || '(no summary)',
     JSON.stringify(strList(cp.done)), JSON.stringify(strList(cp.next)), JSON.stringify(strList(cp.files)),
-    JSON.stringify(strList(cp.decisions)), JSON.stringify(strList(cp.questions)), commitSha(cp.commit), cp.branch || null);
+    JSON.stringify(strList(cp.decisions)), JSON.stringify(strList(cp.questions)), commitSha(cp.commit), cp.branch || null, autoKey, prompt);
   db.prepare('UPDATE tasks SET owner = ?, updated_at = ?, branch = coalesce(?, branch) WHERE id = ?').run(app, at, cp.branch || null, taskId);
 }
 
 /** Start a task. Tasks for repos the hub doesn't sync (company repos) are private unless said otherwise. */
-export function startTask({ title, goal = '', repo = null, branch = null, private: priv, next = [] } = {}, { app = null, viaUrl = false } = {}) {
+export function startTask({ title, goal = '', repo = null, branch = null, private: priv, next = [], auto = false } = {}, { app = null, viaUrl = false } = {}) {
   title = String(title || '').trim();
   if (!title) throw new Error('title is required');
   repo = repo ? String(repo).trim() : null;
   const known = repo && db.prepare('SELECT 1 FROM repos WHERE name = ?').get(repo);
   const isPrivate = priv ?? (!!repo && !known && !viaUrl);
   const t = now();
-  const id = Number(db.prepare(`INSERT INTO tasks(title, goal, repo, branch, private, created_by, owner, created_at, updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?)`).run(title, String(goal || ''), repo, branch || null, isPrivate ? 1 : 0, app, app, t, t).lastInsertRowid);
+  const id = Number(db.prepare(`INSERT INTO tasks(title, goal, repo, branch, private, created_by, owner, created_at, updated_at, auto)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`).run(title, String(goal || ''), repo, branch || null, isPrivate ? 1 : 0, app, app, t, t, auto ? 1 : 0).lastInsertRowid);
   if (!branch) db.prepare('UPDATE tasks SET branch = ? WHERE id = ?').run(`wip/${id}-${slugify(title)}`, id);
   addCheckpoint(id, app, { reason: 'start', summary: goal ? `Started: ${goal}` : 'Started', next });
   return taskOut(visibleTask(id, { includePrivate: true }));
@@ -663,7 +663,9 @@ export function resumeTask({ id = null, repo = null } = {}, viewer = {}) {
   }
   const o = taskOut(t);
   const work = cps.filter((c) => c.reason !== 'resumed');
-  const lastWork = work.at(-1);
+  // An automatic note never hides what an app wrote itself: that comes first, the note after it.
+  const lastWork = [...work].reverse().find((c) => !c.auto_key && c.reason !== 'start') || work.at(-1);
+  const autoAfter = work.at(-1)?.auto_key && work.at(-1) !== lastWork ? work.at(-1) : null;
   const commit = [...work].reverse().find((c) => c.commit_sha)?.commit_sha;
   const L = [];
   L.push(`# Task #${t.id}: ${t.title} (${t.status}${t.private ? ', private' : ''})`);
@@ -676,9 +678,13 @@ export function resumeTask({ id = null, repo = null } = {}, viewer = {}) {
     if (o.next.length) L.push('', 'Next steps:', ...o.next.map((n, i) => `${i + 1}. ${n}`));
     const q = parseList(lastWork.questions);
     if (q.length) L.push('', 'Open questions:', ...q.map((x) => `- ${x}`));
+    if (autoAfter) L.push('', `## After that (saved automatically: ${who(autoAfter.app)?.name || '—'}, ${ago(autoAfter.at)})`, autoAfter.summary);
+    const files = parseList(work.at(-1).files);
+    if (work.at(-1).auto_key && files.length) L.push('', `Files changed but not committed at that moment: ${files.join(', ')}`);
   }
   if (t.status === 'active') {
     L.push('', '## Get the code', '```', `git fetch origin 2>/dev/null; git switch ${t.branch}`, '```',
+      'On the same computer, uncommitted changes from the previous app are still in the folder: run `git status` first and keep them.',
       'If the branch is missing, the previous app committed only on another machine or not at all: ask the user before starting over.');
   }
   if (sinceMine.length) {

@@ -28,6 +28,7 @@ Wherever you are and whichever AI you open, it starts from the same context: you
 
 - **One memory for all your AI apps.** Ideas, decisions, todos, notes, standing instructions ("keep answers short") and facts about you. Every connected app loads them with `get_context` and adds to them with `save_entry`.
 - **Continue anywhere.** For multi-step coding work, apps start a task and save a short checkpoint after each step on the task's git branch. When one app hits its limit, another says "resume my task" and gets the goal, the next steps, the branch and the history. Later, the first app can review what the others did.
+- **Saves by itself.** Coding apps record progress through their own hooks, so there is something to continue from even when an app stops without warning. Secrets and code blocks are left out.
 - **Know which app did what.** Each app and account gets its own token, so the dashboard shows verified badges (ChatGPT · personal, Claude Code, Cursor…) instead of trusting what a model says about itself. Rotate or revoke one app without touching the others.
 - **Private by design.** Self-hosted, with private entries and tasks that never go to apps connected by URL. Tokens are stored only as hashes, there are rate limits, and GitHub access is read-only.
 - **Your work log (optional).** Connect GitHub (read-only) to see commits and pull requests per day in an activity log, ready to copy into a status report or CV notes.
@@ -65,6 +66,10 @@ Node 22.13 or newer: `npm install && npm start`, then open http://localhost:8787
 
 ## Connect your apps
 
+**Coding apps, all at once:** open **Apps → Connect this computer**, copy the command and paste it into a terminal (Linux or macOS, Node.js 18+). It finds Claude Code, Codex, Copilot in VS Code, Antigravity, Cursor and Gemini CLI, connects them, tells them to use KeepContext, and turns on [automatic checkpoints](docs/CONNECT_APPS.md#automatic-checkpoints). Codex then asks you once to trust the new hooks.
+
+**Web apps, or one app at a time:**
+
 In the **Apps** tab, **Add a connection** for each app (and account). It shows that app's setup once:
 
 | App | How |
@@ -79,6 +84,8 @@ Step by step, with troubleshooting: [docs/CONNECT_APPS.md](docs/CONNECT_APPS.md)
 ![Apps: one connection per app and account](docs/images/apps.png)
 
 ### Tell your apps to use it
+
+*("Connect this computer" does this for coding apps, except Cursor, which gets it at the start of each session.)*
 
 Connected isn't the same as used. Add this once to each app's personal instructions:
 
