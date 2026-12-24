@@ -19,7 +19,10 @@ const write = (f, j) => { fs.mkdirSync(path.dirname(f), { recursive: true, mode:
 
 /* ---------- what leaves this computer ---------- */
 export function clean(s, max) {
-  return String(s || '')
+  s = String(s || '');
+  if (s.length > 12000) { s = s.slice(0, 12000); s = s.slice(0, Math.max(s.lastIndexOf(' '), s.lastIndexOf('\n'), 0)); } // keeps it fast; never ends inside a code
+  return s
+    .replace(/<pasted_content\b[^<>]{0,80}>[\s\S]*?(<\/pasted_content[^<>]{0,80}>|$)/gi, '[pasted text]')
     .replace(/```[\s\S]*?(```|$)/g, '[code]')
     .replace(/-----BEGIN [\s\S]*?(-----END [^-]*-----|$)/g, '[secret]')
     .replace(/\b(chub_|gh[pousr]_|github_pat_|sk-|sk_live_|sk_test_|pk_live_|rk_live_|xox[abprs]-|AKIA|ASIA|AIza|ya29\.|glpat-|npm_|hf_)[\w.-]{8,}/g, '[secret]')
@@ -28,7 +31,10 @@ export function clean(s, max) {
     .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s@]+@/gi, '$1[secret]@')
     .replace(/\b(bearer|basic)\s+[\w.~+/=-]{8,}/gi, '$1 [secret]')
     .replace(/((?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)["'`]?\s*(?:[:=]|\bis\b)\s*["'`]?)[^\s"'`,;]{4,}/gi, '$1[secret]')
-    .replace(/\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}/g, (m) => (/^[0-9a-f]{40}$/.test(m) || m.includes('/') && m.split('/').length > 3 ? m : '[secret]'))
+    .replace(/\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}/g, (m) => (/^[0-9a-f]{40}$/.test(m) || m.includes('/') && m.split('/').length > 3 || /^([a-z]+|\d+)([/_-]+([a-z]+|\d+))*$/i.test(m) ? m : '[secret]')) // paths and names made of words stay
+    // Codes on their own: long hex (not a 40-character commit) and long runs mixing capitals, small letters and digits.
+    .replace(/\b[0-9a-f]{32,}\b/gi, (m) => (m.length === 40 ? m : '[secret]'))
+    .replace(/\b(?=(?:[A-Za-z]*\d){3})(?=\w*[A-Z])(?=\w*[a-z])[A-Za-z0-9]{28,}\b/g, '[secret]')
     .trim().slice(0, max);
 }
 
@@ -133,6 +139,7 @@ async function background(app, e) {
   const s = read(f, {});
   const g = gitState(e.cwd);
   if (!g || choice(g.root) === 'off') return;
+  if (e.event === 'prompt' && !fs.existsSync(path.join(DIR, 'last', `${app}.json`))) report(app, { ok: true, event: 'prompt', repo: g.repo, reason: 'no files changed yet' });
   if (e.event === 'prompt') return write(f, { ...s, prompt: clean(e.prompt, 2000), turn: e.t, print: g.print, sent: e.t, reply: '' });
   if (e.event === 'reply') return write(f, { ...s, reply: clean(e.reply, 3000) });
   const prompt = clean(e.prompt, 2000) || s.prompt || '';
@@ -162,7 +169,7 @@ function command(cmd) {
   console.log(`${g.repo}: ${{ on: 'always saved', off: 'never saved' }[choice(g.root)] || 'saved if the hub knows this repo'}`);
   for (const a of fs.existsSync(path.join(DIR, 'hooks')) ? fs.readdirSync(path.join(DIR, 'hooks')) : []) {
     const l = read(path.join(DIR, 'last', a));
-    console.log(`  ${a.replace('.json', '')}: ${l ? `${l.at} ${l.ok ? `${l.event}${l.task ? `, saved in task ${l.task}` : l.reason ? `, not saved (${l.reason})` : ''}` : `problem: ${l.error}`}` : 'has not run yet'}`);
+    console.log(`  ${a.replace('.json', '')}: ${l ? `${l.at} ${l.ok ? `${l.event}${l.task ? `, saved in task ${l.task}` : l.reason ? `, not saved (${l.reason})` : ''}` : `problem: ${l.error}`}` : `has not run yet${a === 'codex.json' ? ' (approve its hooks: /hooks in the terminal, Settings → Hooks in VS Code)' : ''}`}`);
   }
 }
 

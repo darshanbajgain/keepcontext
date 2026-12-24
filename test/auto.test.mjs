@@ -241,6 +241,39 @@ test('Copilot, Antigravity, Cursor and Gemini CLI events are understood', async 
   assert.deepEqual(fire(claudeHook('Stop'), dir, { ...C, hook_event_name: 'Stop', session_id: 'u' }), {});
 });
 
+test('text is cleaned before it leaves the computer', () => {
+  const hex = randomBytes(32).toString('hex'), b64 = `a1${randomBytes(40).toString('base64url')}`;
+  for (const s of [`chub_${hex}`, `ghp_${hex.slice(0, 36)}`, `key sk-${hex}`, `API_KEY=${hex.slice(0, 12)}`, `my password is ${hex.slice(0, 9)}`, `{"token": "${hex.slice(0, 20)}"}`,
+    `postgres://me:${hex.slice(0, 10)}@db/x`, `https://h/mcp/k/${hex}`, `Authorization: Bearer ${hex.slice(0, 20)}`, `eyJhbGciOiJI.${hex}.x`, `-----BEGIN KEY-----\n${hex}\n-----END KEY-----`, b64, `\`\`\`\n${hex}\n\`\`\``, `\`\`\`\n${hex}`,
+    `run it with -- ${hex.slice(0, 32)}`, hex.slice(0, 48), hex, `x <pasted_content id="a1">\n${hex.slice(0, 12)}\n</pasted_content> y`, `<pasted_content id="a1">${hex.slice(0, 12)} cut off`]) {
+    const out = clean(s, 5000);
+    assert.ok(!out.includes(hex.slice(0, 9)) && !out.includes(b64.slice(5, 20)), `${s.slice(0, 14)}… → cleaned`);
+  }
+  const t0 = performance.now();
+  for (const x of ['a1-', 'aB1', '<pasted_content ', 'a/', 'a1 ', 'token ']) clean(x.repeat(50000), 2000);
+  assert.ok(performance.now() - t0 < 3000, 'fast on huge input');
+  assert.ok(!clean(`${'```x``` '.repeat(1499)}\n${hex}`, 90000).includes(hex.slice(0, 6)), 'a code at the cut is dropped, not halved');
+  const mixed = 'aB3dE6gH9jK2mN5pQ8sT1vW4xY7z';
+  assert.equal(clean(`use ${mixed} here`, 500), 'use [secret] here');
+  assert.equal(clean('see <pasted_content id="a">log</pasted_content id="a"> and fix it', 500), 'see [pasted text] and fix it');
+  for (const s of ['SearchBoxWithSuggestionsAndFilters2', 'wip/16-keep-the-long-branch-name-as-it-is-2026-12-24', '01a2a88f-b562-7e42-b4ec-7ea372fc14fb']) assert.equal(clean(s, 500), s);
+  const plain = 'Fixed src/components/forms/inputs/SearchBoxWithSuggestions2.tsx in commit 960824ba3bddb4222656002bd86fec558db7c87c';
+  assert.equal(clean(plain, 500), plain);
+});
+
+test('an old hook that sends a paste or a bare code: the hub cleans it, and the task gets a readable name', async () => {
+  const code = randomBytes(16).toString('hex');
+  const save = async (session, prompt, repo) => (await call('/api/auto/save', { headers: { Authorization: `Bearer ${readJson(inHome('.config/keepcontext/hooks/claude-code.json')).token}` },
+    body: { session, event: 'stop', repo, allow: true, branch: 'main', changed: true, prompt, reply: `Done with ${code}` } })).data;
+  await save('p1', `it finished, \n<pasted_content id="1">\n$ curl x | bash -s -- ${code}\n</pasted_content>`, 'paste-a');
+  await save('p2', '<pasted_content id="1">only a log</pasted_content>', 'paste-b');
+  const [a] = await tasks('paste-a'), [b] = await tasks('paste-b');
+  assert.equal(a.title, 'it finished');
+  assert.equal(b.title, 'Work in paste-b');
+  assert.ok(!JSON.stringify([a, b]).includes(code));
+  assert.match(a.last.summary, /pasted text[\s\S]*Done with \[secret\]/);
+});
+
 test('hooks never get in the way: hub down, bad input, and --undo takes everything out', async () => {
   const f = inHome('.config/keepcontext/hooks/codex.json'), good = fs.readFileSync(f);
   put(f, JSON.stringify({ url: 'http://localhost:9', token: 'x' }));
@@ -255,15 +288,4 @@ test('hooks never get in the way: hub down, bad input, and --undo takes everythi
   assert.deepEqual(readJson(inHome('.claude/settings.json')), { model: 'x', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'my-own' }] }] } });
   assert.equal(fs.readFileSync(inHome('.claude/CLAUDE.md'), 'utf8'), '# Mine\nBe brief.\n');
   assert.ok(!fs.existsSync(inHome('.copilot/hooks/keepcontext.json')));
-});
-
-test('text is cleaned before it leaves the computer', () => {
-  const hex = randomBytes(32).toString('hex'), b64 = `a1${randomBytes(40).toString('base64url')}`;
-  for (const s of [`chub_${hex}`, `ghp_${hex.slice(0, 36)}`, `key sk-${hex}`, `API_KEY=${hex.slice(0, 12)}`, `my password is ${hex.slice(0, 9)}`, `{"token": "${hex.slice(0, 20)}"}`,
-    `postgres://me:${hex.slice(0, 10)}@db/x`, `https://h/mcp/k/${hex}`, `Authorization: Bearer ${hex.slice(0, 20)}`, `eyJhbGciOiJI.${hex}.x`, `-----BEGIN KEY-----\n${hex}\n-----END KEY-----`, b64, `\`\`\`\n${hex}\n\`\`\``, `\`\`\`\n${hex}`]) {
-    const out = clean(s, 5000);
-    assert.ok(!out.includes(hex.slice(0, 9)) && !out.includes(b64.slice(5, 20)), `${s.slice(0, 14)}… → cleaned`);
-  }
-  const plain = 'Fixed src/components/forms/inputs/SearchBoxWithSuggestions2.tsx in commit 960824ba3bddb4222656002bd86fec558db7c87c';
-  assert.equal(clean(plain, 500), plain);
 });

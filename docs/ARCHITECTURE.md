@@ -341,7 +341,7 @@ Used by `search_context`, `GET /api/entries?q=` and the search box in the UI, al
 
 1. **Setup:** the signed-in web UI makes a code (`POST /api/setup-code`: 128-bit, single use, 15 minutes, hash in memory). `setup.sh` downloads `setup.mjs`, which finds the apps, reuses connections that work and trades the code for the missing ones (`POST /setup-claim`; wrong codes count as wrong tokens). It writes the MCP entry, the instruction block and the hooks. Each app's token for the hook is in `~/.config/keepcontext/hooks/<app>.json` (0600), never in a hook command.
 2. **Session start:** the hook asks `POST /api/auto/start` with the repo and its remote, and passes the answer to the app: open tasks the connection may see, and whether this repo is saved. A repo counts as known when its remote matches a synced repo's `full_name`; with no synced repos at all, every repo does.
-3. **During a turn:** every other event starts a detached copy of the script, so the app never waits. It compares a git fingerprint (HEAD, changed files, sizes, times) with the start of the turn and does nothing if nothing changed. `clean()` removes code blocks and secrets before `POST /api/auto/save`.
+3. **During a turn:** every other event starts a detached copy of the script, so the app never waits. It compares a git fingerprint (HEAD, changed files, sizes, times) with the start of the turn and does nothing if nothing changed. `clean()` removes code blocks, pasted blocks and secrets before `POST /api/auto/save`; `autoSave()` runs it again for older hooks.
 4. **Which task:** the session's own; else a task the app itself started or worked on within a day; else an active one on the same branch (within a day on shared branches such as `main`); else a new one with `tasks.auto = 1`. A task the AI starts mid-session replaces the automatic one. An app that changed nothing never takes a task over.
 5. **One note per session:** a checkpoint with the same `auto_key` that is still the latest is replaced, and earlier questions move to its `done` list. `resume_task` shows the last checkpoint an AI wrote first, then the automatic one. A save older than the last one (`auto_sessions.t`) is ignored.
 
@@ -486,6 +486,7 @@ Principles that stay: business logic only in `context.js` (and a future `tasks.j
 
 ## 13. Change log
 
+- **2026-12-24:** v1.4.1: Automatic checkpoints: `clean()` also removes pasted blocks and bare codes, and runs on the hub as well (§5.8).
 - **2026-12-24:** v1.4.0: Automatic checkpoints through the apps' hooks and one-command setup (§5.8): `src/auto.js`, `scripts/{hook.mjs,setup.mjs,setup.sh}`, `tasks.auto`, `task_checkpoints.auto_key`/`prompt`, `auto_sessions`.
 - **2026-12-24:** v1.3.1: Google Doc mirror: text first, formatting in batches, automatic retries after temporary Google errors (§5.5).
 - **2026-12-23:** v1.3.0: Full-text search (`src/search.js`, §5.7), `search` in `/api/status`, Archive button.
