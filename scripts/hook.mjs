@@ -22,7 +22,7 @@ export function clean(s, max) {
   s = String(s || '');
   if (s.length > 12000) { s = s.slice(0, 12000); s = s.slice(0, Math.max(s.lastIndexOf(' '), s.lastIndexOf('\n'), 0)); } // keeps it fast; never ends inside a code
   return s
-    .replace(/<pasted_content\b[^>]*>[\s\S]*?(<\/pasted_content[^>]*>|$)/gi, '[pasted text]')
+    .replace(/<pasted_content\b[^<>]{0,80}>[\s\S]*?(<\/pasted_content[^<>]{0,80}>|$)/gi, '[pasted text]')
     .replace(/```[\s\S]*?(```|$)/g, '[code]')
     .replace(/-----BEGIN [\s\S]*?(-----END [^-]*-----|$)/g, '[secret]')
     .replace(/\b(chub_|gh[pousr]_|github_pat_|sk-|sk_live_|sk_test_|pk_live_|rk_live_|xox[abprs]-|AKIA|ASIA|AIza|ya29\.|glpat-|npm_|hf_)[\w.-]{8,}/g, '[secret]')
