@@ -89,7 +89,7 @@ if (app === 'cursor') {
   writeJson(f, j, 0o600); console.log('Updated ~/.cursor/mcp.json. Restart Cursor.');
 }
 if (app === 'antigravity') {
-  const f = `${H}/.gemini/antigravity/mcp_config.json`, j = readJson(f);
+  const f = `${H}/.gemini/config/mcp_config.json`, j = readJson(f); // ~/.gemini/antigravity/ in old versions
   j.mcpServers = { ...(j.mcpServers || {}), 'keepcontext': { serverUrl: url, headers: { Authorization: `Bearer ${tok}` } } };
   writeJson(f, j, 0o600); console.log('Updated Antigravity mcp_config.json. Restart Antigravity.');
 }

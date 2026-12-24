@@ -14,6 +14,8 @@
 ## Later
 
 - [x] Instructions from apps wait for the owner's approval.
+- [x] Automatic checkpoints through the apps' hooks, and one-command setup for coding apps.
+- [ ] One-command setup on Windows.
 - [ ] OAuth 2.1 for MCP, so web apps sign in instead of using a secret URL.
 - [ ] MCP `resume` prompt and resources (`context://bundle`).
 - [ ] GitHub compare links per task checkpoint; public tasks in the Google Doc mirror.

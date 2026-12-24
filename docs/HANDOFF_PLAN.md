@@ -11,6 +11,7 @@ Status: **built 2026-11-03** (phase 1 plus most of phases 2 and 3; how it works:
 An app that has hit its limit can't do anything, including saving its state. So handoffs can't rely on a "save on exit". Instead:
 
 - **Checkpoint continuously:** after each meaningful step (a file changed, a decision made, a test run), the agent calls `checkpoint_task` with a few lines. Cheap: a small MCP call.
+- **Or by itself (since 2026-12):** the apps' own hooks save a short note after each turn that changed files, so nothing depends on the model remembering (`docs/ARCHITECTURE.md` §5.8).
 - **Code state lives in git:** the task has a branch (`wip/<task-id>-<slug>`). Agents commit work in progress with `WIP: <task> step n`, so the next app gets the exact code by checking out the branch. The hub stores the branch and last commit, never the code itself.
 
 ## 2. Data model

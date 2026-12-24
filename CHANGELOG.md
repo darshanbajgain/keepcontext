@@ -4,6 +4,17 @@ All notable changes to KeepContext. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+### Added
+
+- **Automatic checkpoints.** Claude Code, Codex, Copilot, Antigravity, Cursor and Gemini CLI save where the work stands by themselves, through their own hooks: after each turn that changes files, about once a minute during long turns, and when Claude Code hits its usage limit. Another app that opens the same project is told about the unfinished work. A checkpoint the AI writes itself always comes first. Code blocks and anything that looks like a secret are removed on your computer; with GitHub connected, repos the hub doesn't know are skipped. Turn it on, off or check it per project with `~/.config/keepcontext/hook.sh on|off|status`.
+- **Connect this computer** (Apps tab): one command finds your coding apps, connects them, adds the "use KeepContext" instruction and turns on automatic checkpoints. No tokens to paste. It keeps connections that already work and your own settings, and `--undo` takes the hooks and the instruction out again. Linux and macOS.
+
+### Fixed
+
+- Antigravity setup writes to `~/.gemini/config/mcp_config.json`, where current versions look. `connect.sh` used the old location, so a new install didn't see the hub.
+
 ## [1.3.1] - 2026-12-24
 
 ### Fixed
@@ -86,7 +97,8 @@ First public version: one self-hosted memory for every AI app, with tasks any ap
 
 - Dependencies updated: body-parser (high) and fast-uri (moderate) advisories fixed.
 
-[Unreleased]: https://github.com/darshanbajgain/keepcontext/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/darshanbajgain/keepcontext/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/darshanbajgain/keepcontext/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/darshanbajgain/keepcontext/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/darshanbajgain/keepcontext/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/darshanbajgain/keepcontext/compare/v1.1.1...v1.2.0

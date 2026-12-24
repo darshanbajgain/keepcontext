@@ -487,7 +487,7 @@ $('#entryForm').addEventListener('submit', async (ev) => {
 });
 
 /* ---------- tasks (continue-anywhere handoffs) ---------- */
-const REASON = { start: 'started', step: 'checkpoint', 'limit-warning': 'near limit', resumed: 'took over', finished: 'finished', abandoned: 'abandoned', reopened: 'reopened' };
+const REASON = { auto: 'saved automatically', start: 'started', step: 'checkpoint', 'limit-warning': 'usage limit', resumed: 'took over', finished: 'finished', abandoned: 'abandoned', reopened: 'reopened' };
 const taskStatusPill = (t) => t.status === 'active' ? (t.stale ? '<span class="pill warnpill" title="No checkpoint for over 2 hours">idle</span>' : '<span class="pill k-decision">open</span>')
   : `<span class="pill">${esc(t.status)}</span>`;
 // One task as a summary line (Overview and the Tasks list): title, apps so far, last checkpoint, next step.
@@ -625,7 +625,7 @@ function loadConnect() {
     ['ChatGPT', 'Plugins (left sidebar) → Add (top right) → Add custom MCP server: Connection "Server URL" = the secret URL, Authentication "No authentication", tick "I understand…", add it. Then set the plugin to "Allow all tools" so saving doesn\'t ask every time. Works on the free plan.', secret],
     ['Gemini (web)', 'Customise → Connectors → + Custom → paste the secret URL → Next. Gemini can also read the Google Doc mirror (Gems → Knowledge).', secret],
     ['Cursor', '~/.cursor/mcp.json (all projects) or .cursor/mcp.json in a repo:', JSON.stringify({ mcpServers: { 'keepcontext': { url, headers: { Authorization: 'Bearer HUB_TOKEN' } } } }, null, 2)],
-    ['Antigravity', 'Agent panel → … → MCP Servers → Manage → View raw config (the file is ~/.gemini/antigravity/mcp_config.json). The app does not read shell variables, so put the token itself in the header and keep the file private (chmod 600):', JSON.stringify({ mcpServers: { 'keepcontext': { serverUrl: url, headers: { Authorization: 'Bearer HUB_TOKEN' } } } }, null, 2)],
+    ['Antigravity', 'Agent panel → … → MCP Servers → Manage → View raw config (the file is ~/.gemini/config/mcp_config.json). The app does not read shell variables, so put the token itself in the header and keep the file private (chmod 600):', JSON.stringify({ mcpServers: { 'keepcontext': { serverUrl: url, headers: { Authorization: 'Bearer HUB_TOKEN' } } } }, null, 2)],
     ['Gemini CLI', '~/.gemini/settings.json ("${HUB_TOKEN}" is read from your shell). Gemini only enables MCP servers in trusted folders: answer "Trust folder" on first run, then check with gemini mcp list:', JSON.stringify({ mcpServers: { 'keepcontext': { httpUrl: url, headers: { Authorization: 'Bearer ${HUB_TOKEN}' } } } }, null, 2)],
     ['OpenAI Codex CLI', '~/.codex/config.toml (export HUB_TOKEN in your shell, then codex login; check with codex mcp list):', `[mcp_servers.keepcontext]\nurl = "${url}"\nbearer_token_env_var = "HUB_TOKEN"`],
     ['VS Code (Copilot agent mode)', '.vscode/mcp.json:', JSON.stringify({ servers: { 'keepcontext': { type: 'http', url, headers: { Authorization: 'Bearer ${input:hubToken}' } } }, inputs: [{ id: 'hubToken', type: 'promptString', description: 'KeepContext token', password: true }] }, null, 2)],
@@ -641,6 +641,14 @@ document.addEventListener('click', async (ev) => {
 
 /* ---------- apps: one connection (token) per app and account ---------- */
 let presets = {};
+$('#setupGo').addEventListener('click', async () => {
+  try {
+    const { code } = await api('/setup-code', { method: 'POST', body: { canPrivate: $('#setupPrivate').checked } });
+    $('#setupCmd').textContent = `curl -fsSL ${location.origin}/setup.sh | bash -s -- ${code}`;
+    $('#setupOut').hidden = false;
+    $('#setupGo').textContent = 'Get a new command';
+  } catch (e) { toast(e.message, true); }
+});
 async function loadApps() {
   const { apps, presets: p } = await api('/apps');
   presets = p;
@@ -683,7 +691,7 @@ function setupFor(app, token) {
     'claude-code': [['Claude Code', 'Run in a terminal (output hidden because it repeats the token):', `claude mcp add --transport http --scope user keepcontext ${url} --header "Authorization: ${header}" >/dev/null && echo added`],
       ['Or', 'Same thing with the helper (asks for the token, hidden):', local('claude-code')]],
     cursor: [['Cursor', 'Run in any terminal, then paste the token when asked (needs Node.js):', local('cursor')], ['Or ~/.cursor/mcp.json (keep it private: chmod 600)', '', JSON.stringify({ mcpServers: { 'keepcontext': { url, headers: { Authorization: header } } } }, null, 2)]],
-    antigravity: [['Antigravity', 'Run in any terminal, then paste the token when asked (needs Node.js):', local('antigravity')], ['Or ~/.gemini/antigravity/mcp_config.json (chmod 600)', '', JSON.stringify({ mcpServers: { 'keepcontext': { serverUrl: url, headers: { Authorization: header } } } }, null, 2)]],
+    antigravity: [['Antigravity', 'Run in any terminal, then paste the token when asked (needs Node.js):', local('antigravity')], ['Or ~/.gemini/config/mcp_config.json (chmod 600)', '', JSON.stringify({ mcpServers: { 'keepcontext': { serverUrl: url, headers: { Authorization: header } } } }, null, 2)]],
     'gemini-cli': [['Gemini CLI', 'Stores the token in ~/.config/keepcontext/env and points ~/.gemini/settings.json at it:', local('gemini-cli')]],
     codex: [['Codex CLI', 'Stores the token in ~/.config/keepcontext/env and points ~/.codex/config.toml at it:', local('codex')]],
     copilot: [['VS Code Copilot', 'Writes the token into your VS Code user mcp.json, then: Ctrl+Shift+P → MCP: List Servers → keepcontext → Restart:', local('copilot')]],

@@ -186,6 +186,7 @@ body.login { display: grid; place-items: center; min-height: 100vh; padding: 16p
 .split > .card, .side-col > .card { margin-bottom: 0; }
 .sticky { position: sticky; top: 78px; }
 .side-col .row > label { min-width: 120px; }
+label.check + .setup-go { margin-top: 12px; }
 .row.checks { gap: 16px; margin: 4px 0 12px; }
 .list-head { margin-top: 6px; }
 .list-head h2 { margin: 0; }

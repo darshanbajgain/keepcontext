@@ -187,6 +187,18 @@
 
   <!-- APPS: one connection (token) per app and account -->
   <section id="tab-connect" class="tab" hidden>
+    <div class="card" id="setupCard">
+      <h2>Connect this computer</h2>
+      <p>One command sets up every coding app it finds here: Claude Code, Codex, Copilot in VS Code, Antigravity, Cursor and Gemini CLI. It connects them, tells them to use your shared memory, and turns on <strong>automatic saving</strong>, so another app can continue when one hits its limit.</p>
+      <label class="check"><input type="checkbox" id="setupPrivate" checked> These apps may see private entries and tasks (needed to hand over work in repos KeepContext doesn't sync)</label>
+      <div class="row setup-go"><button type="button" id="setupGo">Get the command</button></div>
+      <div id="setupOut" hidden>
+        <p>Paste it into a terminal (Linux or macOS, needs Node.js 18+). It works once, for 15 minutes:</p>
+        <div class="code"><pre id="setupCmd"></pre><button type="button" class="ghost sm copy">Copy</button></div>
+        <p class="muted small">Saved automatically: your question, the answer without code, the changed file names, branch and commit, and only when files changed. Things that look like passwords or keys are removed first. Repos KeepContext doesn't know are skipped once GitHub is connected.</p>
+      </div>
+      <p class="muted small">ChatGPT, Claude and Gemini on the web can't be set up by a command: add each one below under <strong>Add a connection</strong> and paste its link.</p>
+    </div>
     <div class="split">
       <div class="card main-col">
         <h2>Apps and accounts</h2>

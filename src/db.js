@@ -178,3 +178,15 @@ export function kvGet(key, fallback = null) {
 export function kvSet(key, value) {
   db.prepare('INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
 }
+// Automatic checkpoints (auto.js). auto = 1: the task was started by a hook, not by an AI or the user.
+if (!hasColumn('tasks', 'auto')) db.exec('ALTER TABLE tasks ADD COLUMN auto INTEGER NOT NULL DEFAULT 0');
+// auto_key: "<connection>:<session>" on a checkpoint saved by a hook; prompt: what the user asked in that turn.
+if (!hasColumn('task_checkpoints', 'auto_key')) db.exec('ALTER TABLE task_checkpoints ADD COLUMN auto_key TEXT');
+if (!hasColumn('task_checkpoints', 'prompt')) db.exec('ALTER TABLE task_checkpoints ADD COLUMN prompt TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS auto_sessions (
+  key        TEXT PRIMARY KEY,   -- <connection>:<the app's session id>
+  task_id    INTEGER,
+  t          INTEGER NOT NULL,   -- the client's clock at the last save (ms)
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`);
