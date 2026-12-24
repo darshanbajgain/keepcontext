@@ -11,7 +11,9 @@ const publicKey = crypto.createPublicKey(sa.private_key);
 const ACCESS = 'gtest-access';
 let text = '';     // Doc body without the final newline Google always keeps
 let writes = 0;
-let styles = {};  // counts of formatting requests in the last batchUpdate
+let styles = {};  // counts of formatting requests since the text was last written
+let biggest = 0;  // most requests in one batchUpdate
+let fail = { times: 0 }; // answer the next `times` batchUpdates with `status`; applied: do the work first, like a real 503 can; on: 'format' spares text writes
 
 const app = express();
 app.use(express.json());
@@ -27,7 +29,8 @@ app.post('/token', (req, res) => {
   res.json({ access_token: ACCESS, expires_in: 3600, token_type: 'Bearer' });
 });
 
-app.get('/_doc', (req, res) => res.json({ text, writes, styles }));
+app.get('/_doc', (req, res) => res.json({ text, writes, styles, biggest, failsLeft: fail.times }));
+app.post('/_fail', (req, res) => { fail = req.body; res.json(fail); });
 
 // Keyless mode: the Google Cloud VM metadata server.
 app.get('/computeMetadata/v1/instance/service-accounts/default/token', (req, res) => {
@@ -40,8 +43,14 @@ app.use('/v1/documents', (req, res) => {
   if (req.headers.authorization !== `Bearer ${ACCESS}`) return res.status(401).json({ error: { message: 'unauthenticated' } });
   if (req.method === 'GET') return res.json({ body: { content: [{ endIndex: 1 }, { endIndex: text.length + 2 }] } });
   if (req.method === 'POST' && req.path.endsWith(':batchUpdate')) {
-    styles = {};
-    for (const r of req.body.requests || []) {
+    const requests = req.body.requests || [];
+    const isText = requests.some((r) => r.insertText);
+    const failNow = fail.times > 0 && !(fail.on === 'format' && isText) && fail.times--;
+    const refuse = () => res.status(fail.status || 503).json({ error: { message: 'The service is currently unavailable.' } });
+    if (failNow && !fail.applied) return refuse();
+    biggest = Math.max(biggest, requests.length);
+    if (isText) styles = {};
+    for (const r of requests) {
       const [type, body] = Object.entries(r)[0];
       // Like Google: formatting ranges must fall inside the document.
       if (body.range && (body.range.startIndex < 1 || body.range.endIndex > text.length + 2 || body.range.endIndex <= body.range.startIndex)) {
@@ -59,6 +68,7 @@ app.use('/v1/documents', (req, res) => {
       }
     }
     writes++;
+    if (failNow) return refuse();
     return res.json({ replies: [] });
   }
   res.status(404).json({ error: { message: 'not found' } });

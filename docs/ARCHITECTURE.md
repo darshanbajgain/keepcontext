@@ -302,10 +302,12 @@ Limits: this covers `instruction` entries only. Notes, pinned entries, profile f
 ### 5.5 Google Doc mirror (`gdoc.js`)
 
 1. On start (`startGdocMirror()`, only if `GOOGLE_DOC_ID` is set and the key file exists): push once after 5 s, then listen for change events.
-2. Each change restarts a timer (`GDOC_DEBOUNCE_SECONDS`, default 30). When it fires, `pushGdoc()` builds `mirrorModel()` (public entries only): title, last-updated line, contents list, then Profile, Standing instructions, Pinned, Open todos, Ideas, Decisions, Notes, Done and archived, all Projects, and 30 days of activity grouped by day. `renderDoc()` turns it into one text insert plus formatting requests (TITLE/HEADING styles, bullet lists, bold titles, grey italic metadata, links), after resetting old styles.
+2. Each change restarts a timer (`GDOC_DEBOUNCE_SECONDS`, default 30). When it fires, `pushGdoc()` builds `mirrorModel()` (public entries only): title, last-updated line, contents list, then Profile, Standing instructions, Pinned, Open todos, Ideas, Decisions, Notes, Done and archived, all Projects, and 30 days of activity grouped by day. `renderDoc()` turns it into one text insert (`base`) plus formatting requests (`format`) (TITLE/HEADING styles, bullet lists, bold titles, grey italic metadata, links), after resetting old styles.
 3. If the content (ignoring the last-updated line) hashes the same as the last push (`kv.gdoc_last_hash`), nothing is written.
-4. Otherwise get an access token (cached ~1 h): **keyless** (no key file) from the VM metadata server, where the VM runs as a service account with only the `documents` scope; or **key file** by signing a JWT (`RS256`, scope `documents`) and exchanging it at Google's token endpoint. Then read the Doc's end index, then one `batchUpdate`: delete the old body and insert the new text.
-5. **Push now** in the UI (`POST /api/gdoc/push`) forces a write. Errors are kept in `gdocStatus().lastError` and shown in the UI; the key and tokens are never logged.
+4. Otherwise get an access token (cached ~1 h): **keyless** (no key file) from the VM metadata server, where the VM runs as a service account with only the `documents` scope; or **key file** by signing a JWT (`RS256`, scope `documents`) and exchanging it at Google's token endpoint. Then read the Doc's end index and send one `batchUpdate` that deletes the old body and inserts the new text, so a reader never sees half of it. The formatting follows in batches of 150 requests: one huge request made Google answer 503.
+   - **Temporary errors** (429, 5xx, no answer in 3 minutes): two more tries per step, after 2 and 10 s. A text try reads the end index again, because Google can apply a request and still answer 503. If the push still fails, `autoPush()` runs again after 1, 5 and 15 minutes, then hourly (`nextTryAt`). Other errors (wrong ID, no access) wait for the next change.
+   - `kv.gdoc_last_hash` is cleared before writing and set only after a complete push, so an unfinished one is never taken for done.
+5. **Push now** in the UI (`POST /api/gdoc/push`) forces a write. Errors are kept in `gdocStatus().lastError` and shown in the UI with `lastPushAt` (last complete copy) and `nextTryAt`; the key and tokens are never logged.
 
 ### 5.6 Continue-anywhere tasks (`startTask()` … `resumeTask()` in `context.js`)
 
@@ -467,6 +469,7 @@ Principles that stay: business logic only in `context.js` (and a future `tasks.j
 
 ## 13. Change log
 
+- **2026-12-24:** v1.3.1: Google Doc mirror: text first, formatting in batches, automatic retries after temporary Google errors (§5.5).
 - **2026-12-23:** v1.3.0: Full-text search (`src/search.js`, §5.7), `search` in `/api/status`, Archive button.
 - **2026-12-22:** v1.2.0: Instructions from apps wait for approval: `entries.approved`, `entries.proposal`, `entry_events.unapproved`, `GET /api/reviews`, `POST /api/reviews/:id`, `reviewsWaiting` in `/api/status`, Overview card (§5.4).
 - **2026-12-22:** v1.1.1: Hidden repos left out of the activity log, the work log rows and the bundle's recent activity.
