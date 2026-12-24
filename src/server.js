@@ -317,8 +317,8 @@ app.get('/healthz', (req, res) => res.json(DEMO ? { ok: true, demo: true, demoPa
 app.get('/connect.sh', (req, res) => res.type('text/x-shellscript').set('Cache-Control', 'no-store').send(ctx.connectScript(baseUrl(req))));
 // One-command setup for the coding apps on a computer (no secrets in these files; the code comes from the Apps tab).
 for (const f of ['setup.sh', 'setup.mjs', 'hook.mjs']) {
-  app.get(`/${f}`, (req, res) => res.type('text/plain').set('Cache-Control', 'no-store')
-    .send(fs.readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8').replaceAll('__HUB_URL__', setupBase(req))));
+  const text = fs.readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8');
+  app.get(`/${f}`, (req, res) => res.type('text/plain').set('Cache-Control', 'no-store').send(text.replaceAll('__HUB_URL__', setupBase(req))));
 }
 app.post('/setup-claim', (req, res) => {
   const wait = badTokens.blocked(req.ip);

@@ -92,7 +92,7 @@ export function gitState(cwd) {
   const remote = url.replace(/\.git\/?$/, '').match(/([^/:\s]+\/[^/:\s]+)$/)?.[1] || null;
   const files = (git(root, 'status', '--porcelain', '-z', '--untracked-files=normal') || '').split('\0').filter((x) => /^[ MADRCUT?!]{2} /.test(x)).map((x) => x.slice(3));
   const commit = git(root, 'rev-parse', '--short', 'HEAD');
-  const print = crypto.createHash('sha1').update(`${commit}`);
+  const print = crypto.createHash('sha256').update(`${commit}`);
   for (const f of files.slice(0, 300)) { let s; try { s = fs.statSync(path.join(root, f)); } catch { /* deleted */ } print.update(`\0${f}:${s?.mtimeMs}:${s?.size}`); }
   return { root, remote, repo: (remote ? remote.split('/')[1] : path.basename(root)).slice(0, 100), branch: git(root, 'symbolic-ref', '--short', '-q', 'HEAD'), commit, files, print: print.digest('hex') };
 }
@@ -106,7 +106,7 @@ async function post(app, p, body, ms) {
   if (!r.ok) throw new Error(`the hub answered ${r.status}`);
   return r.json();
 }
-const stateFile = (app, session) => path.join(SESSIONS, `${crypto.createHash('sha1').update(`${app}:${session}`).digest('hex')}.json`);
+const stateFile = (app, session) => path.join(SESSIONS, `${crypto.createHash('sha256').update(`${app}:${session}`).digest('hex')}.json`);
 const report = (app, r) => { try { write(path.join(DIR, 'last', `${app}.json`), { at: new Date().toISOString(), ...r }); } catch { /* only for "status" */ } };
 
 function answer(app, context) {
