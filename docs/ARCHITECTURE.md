@@ -469,7 +469,7 @@ Principles that stay: business logic only in `context.js` (and a future `tasks.j
 
 ## 13. Change log
 
-- **2026-12-24:** Google Doc mirror: text first, formatting in batches, automatic retries after temporary Google errors (§5.5).
+- **2026-12-24:** v1.3.1: Google Doc mirror: text first, formatting in batches, automatic retries after temporary Google errors (§5.5).
 - **2026-12-23:** v1.3.0: Full-text search (`src/search.js`, §5.7), `search` in `/api/status`, Archive button.
 - **2026-12-22:** v1.2.0: Instructions from apps wait for approval: `entries.approved`, `entries.proposal`, `entry_events.unapproved`, `GET /api/reviews`, `POST /api/reviews/:id`, `reviewsWaiting` in `/api/status`, Overview card (§5.4).
 - **2026-12-22:** v1.1.1: Hidden repos left out of the activity log, the work log rows and the bundle's recent activity.

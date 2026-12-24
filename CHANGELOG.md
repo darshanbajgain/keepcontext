@@ -4,6 +4,8 @@ All notable changes to KeepContext. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-24
+
 ### Fixed
 
 - **Google Doc mirror:** with a lot of context, Google could answer "503: The service is currently unavailable" and the Doc stayed old until something else changed. The hub now writes the text first and the formatting in small steps, tries again by itself after a temporary Google error (after 1, 5 and 15 minutes, then every hour), and shows when the last complete copy was made and when it tries next. A change made while a copy is running is no longer missed.
@@ -84,7 +86,8 @@ First public version: one self-hosted memory for every AI app, with tasks any ap
 
 - Dependencies updated: body-parser (high) and fast-uri (moderate) advisories fixed.
 
-[Unreleased]: https://github.com/darshanbajgain/keepcontext/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/darshanbajgain/keepcontext/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/darshanbajgain/keepcontext/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/darshanbajgain/keepcontext/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/darshanbajgain/keepcontext/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/darshanbajgain/keepcontext/compare/v1.1.0...v1.1.1
