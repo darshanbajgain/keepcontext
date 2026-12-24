@@ -8,7 +8,7 @@ You do this **once per app** (and per account). After that the app is connected 
 
 1. In your hub, open **Apps → Connect this computer → Get the command**.
 2. Paste it into a terminal (Linux or macOS, Node.js 18+). The code in it works once, for 15 minutes.
-3. Restart the apps it lists. **Codex** asks you once to trust the new hooks: open `/hooks` and approve the KeepContext ones.
+3. Restart the apps it lists. **Codex** asks you once to trust the new hooks: open `/hooks` in the terminal, or **Settings → Hooks** in the VS Code panel, and approve the KeepContext ones.
 
 It changes only files in your home folder, keeps your own settings, and copies each file to `<file>.before-keepcontext` the first time. A connection that already works is kept. Run it again after installing a new app or updating KeepContext. To take the hooks and the instruction out: `curl -fsSL https://YOUR-HUB/setup.sh | bash -s -- --undo`.
 

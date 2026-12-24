@@ -104,7 +104,7 @@ const APPS = {
   },
   codex: {
     label: 'Codex', found: () => !!onPath('codex') || has(at('.codex')) || !!extension(/^openai\.chatgpt-/), mcp: codex, notes: at('.codex', 'AGENTS.md'),
-    then: 'restart it. Codex asks you once to trust the new hooks: open /hooks and approve the 4 KeepContext ones, or nothing is saved',
+    then: 'restart it. Codex asks you once to trust the new hooks: open /hooks (in VS Code: Codex Settings → Hooks) and approve the 4 KeepContext ones, or nothing is saved',
     hooks: () => groupHooks(at('.codex', 'hooks.json'), 'codex', { SessionStart: '', UserPromptSubmit: '', PostToolUse: '', Stop: '' }),
   },
   copilot: {

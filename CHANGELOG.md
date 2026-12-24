@@ -4,6 +4,18 @@ All notable changes to KeepContext. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-24
+
+### Security
+
+- **Automatic checkpoints:** a long code pasted on its own (like a setup code or a hex token) is now removed too, and so is pasted text. The hub also cleans what it receives, so updating the hub is enough.
+
+### Fixed
+
+- Automatic tasks get a readable name when the message holds a paste.
+- Long branch names are no longer taken for secrets.
+- Codex in VS Code: setup and `hook.sh status` now say where to approve the hooks (Settings → Hooks). `status` no longer says "has not run yet" when the app only has nothing to save.
+
 ## [1.4.0] - 2026-12-24
 
 ### Added
@@ -97,7 +109,8 @@ First public version: one self-hosted memory for every AI app, with tasks any ap
 
 - Dependencies updated: body-parser (high) and fast-uri (moderate) advisories fixed.
 
-[Unreleased]: https://github.com/darshanbajgain/keepcontext/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/darshanbajgain/keepcontext/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/darshanbajgain/keepcontext/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/darshanbajgain/keepcontext/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/darshanbajgain/keepcontext/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/darshanbajgain/keepcontext/compare/v1.2.0...v1.3.0

@@ -3,6 +3,7 @@
 // in place; it never replaces one the AI wrote itself. Setup codes for scripts/setup.mjs are here too.
 import crypto from 'node:crypto';
 import { db, now } from './db.js';
+import { clean } from '../scripts/hook.mjs';
 import { APP_PRESETS, addCheckpoint, createApp, finishTask, listApps, listTasks, rotateApp, startTask } from './context.js';
 
 const HOUR = 3600e3;
@@ -74,6 +75,8 @@ function summaryOf({ event, prompt, reply, error }) {
  * can't overwrite the "stop" after it. turnMs: how long ago the turn began. changed: files changed in this turn.
  */
 export function autoSave(b = {}, viewer = {}) {
+  // The hook cleans before sending; again here, so an older hook on some computer is covered too.
+  b = { ...b, prompt: clean(b.prompt, 2000), reply: clean(b.reply, 3000), error: clean(b.error, 300) };
   const { session, event, repo, branch = null, allow = false } = b;
   if (!viewer.app) throw new Error('A connection is required');
   if (typeof session !== 'string' || !/^[\w.:-]{1,120}$/.test(session)) throw new Error('session is required');
@@ -94,7 +97,7 @@ export function autoSave(b = {}, viewer = {}) {
     if (listTasks({ status: 'all', repo, limit: 20 }, viewer).some((x) => x.status !== 'active' && x.owner?.slug === viewer.app && x.updatedAt > since)) {
       return { saved: false, reason: 'just-finished' };
     }
-    task = startTask({ title: line(b.prompt, 80) || `Work in ${repo}`, goal: line(b.prompt, 600), repo, branch: branch || 'HEAD', auto: true }, viewer);
+    task = startTask({ title: line(b.prompt.replace(/\[(pasted text|code|secret)\]/g, ' '), 80).replace(/^[\s,.:;-]+|[\s,:;-]+$/g, '') || `Work in ${repo}`, goal: line(b.prompt, 600), repo, branch: branch || 'HEAD', auto: true }, viewer);
   } else if (task.owner?.slug !== viewer.app) {
     if (!b.changed) return { saved: false, reason: 'no-changes' }; // looking around isn't taking over
     addCheckpoint(task.id, viewer.app, { reason: 'resumed', summary: 'Continued by another app' });
