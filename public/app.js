@@ -316,7 +316,7 @@ async function loadOverview() {
   const rows = [
     ['GitHub sync', (o.lastSyncAt ? `${ago(o.lastSyncAt)}${every(status.autoSyncMinutes)}` : 'never')
       + (syncProblem(status.sync) ? ` · <button class="link bad" data-goto="activity">${esc(syncProblem(status.sync).text)}</button>` : '')],
-    ['Google Doc mirror', g.configured ? (g.lastError ? `<span class="bad">error: ${esc(g.lastError)}</span>` : `updated ${g.lastPushAt ? ago(g.lastPushAt) : '—'} · <a href="${esc(g.docUrl)}" target="_blank" rel="noopener noreferrer">Open Doc</a>`) : 'off'],
+    ['Google Doc mirror', g.configured ? (g.lastError ? `<span class="bad">${esc(gdocProblem(g))}</span>` : `updated ${g.lastPushAt ? ago(g.lastPushAt) : '—'} · <a href="${esc(g.docUrl)}" target="_blank" rel="noopener noreferrer">Open Doc</a>`) : 'off'],
     ['Public URL', `<code>${esc(status.publicUrl)}</code>`],
     ['Entries', `${o.counts ? Object.values(o.counts).reduce((a, x) => a + (x.open || 0) + (x.done || 0) + (x.archived || 0), 0) : 0} total`],
   ];
@@ -732,10 +732,15 @@ $('#genFiles').addEventListener('click', async () => {
 });
 
 /* ---------- Google Doc mirror ---------- */
+/** The last error, when the last complete copy was made, and when the hub tries again. */
+function gdocProblem(g) {
+  const mins = g.nextTryAt ? Math.max(1, Math.round((new Date(g.nextTryAt) - Date.now()) / 60e3)) : 0;
+  return `error: ${g.lastError} · last complete copy: ${g.lastPushAt ? ago(g.lastPushAt) : 'none yet'}${mins ? ` · next try in ${mins} min` : ''}`;
+}
 function showGdoc(g) {
   $('#gdocRow').hidden = !g?.configured;
   if (!g?.configured) return;
-  $('#gdocInfo').textContent = g.lastError ? `error: ${g.lastError}` : (g.lastPushAt ? `updated ${ago(g.lastPushAt)}` : 'not pushed yet');
+  $('#gdocInfo').textContent = g.lastError ? gdocProblem(g) : (g.lastPushAt ? `updated ${ago(g.lastPushAt)}` : 'not pushed yet');
   $('#gdocInfo').classList.toggle('bad', !!g.lastError);
   $('#gdocLink').href = g.docUrl;
 }

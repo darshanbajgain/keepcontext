@@ -4,6 +4,10 @@ All notable changes to KeepContext. The format follows [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Fixed
+
+- **Google Doc mirror:** with a lot of context, Google could answer "503: The service is currently unavailable" and the Doc stayed old until something else changed. The hub now writes the text first and the formatting in small steps, tries again by itself after a temporary Google error (after 1, 5 and 15 minutes, then every hour), and shows when the last complete copy was made and when it tries next. A change made while a copy is running is no longer missed.
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

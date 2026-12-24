@@ -68,7 +68,7 @@ before(async () => {
     HUB_TOKEN: TOKEN, ADMIN_PASSWORD: ADMIN_PW, GITHUB_TOKEN: 'ghtest', GITHUB_OWNER: 'alexdev',
     GITHUB_API_URL: `http://localhost:${MOCK_PORT}`, DATA_DIR: dataDir, PORT: String(HUB_PORT),
     PUBLIC_URL: BASE, AUTO_SYNC_HOURS: '0', AUTO_SYNC_MINUTES: '0',
-    GOOGLE_DOC_ID: 'test-doc', GOOGLE_SA_KEY_FILE: saFile, GDOC_DEBOUNCE_SECONDS: '0.3',
+    GOOGLE_DOC_ID: 'test-doc', GOOGLE_SA_KEY_FILE: saFile, GDOC_DEBOUNCE_SECONDS: '0.3', GDOC_RETRY_SECONDS: '0.02',
     GOOGLE_TOKEN_URL: `http://localhost:${GOOGLE_PORT}/token`, GOOGLE_DOCS_API_URL: `http://localhost:${GOOGLE_PORT}`,
   });
   await waitFor(`${BASE}/healthz`);
@@ -331,6 +331,55 @@ test('Google Doc mirror: push now, auto-push after changes, never private entrie
   assert.ok(d.text.includes('Mirror-auto-push-def'));
   assert.equal((await api('/status')).data.gdoc.lastError, null);
   await api(`/entries/${secret.id}`, { method: 'DELETE' });
+});
+
+test('Google Doc mirror: survives temporary Google errors, gives up on real ones', async () => {
+  const doc = () => fetch(`http://localhost:${GOOGLE_PORT}/_doc`).then((r) => r.json());
+  const fail = (body) => fetch(`http://localhost:${GOOGLE_PORT}/_fail`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const push = () => api('/gdoc/push', { method: 'POST' });
+  const gdoc = async () => (await api('/status')).data.gdoc;
+  const until = async (ok, what) => { for (let i = 0; i < 160; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail(what); };
+  const count = (text, s) => text.split(s).length - 1;
+  try {
+    // Enough bold titles to need several batches.
+    const { data: big } = await web('/entries', { method: 'POST', body: { kind: 'note', title: 'Retry-big-note', body: Array.from({ length: 200 }, (_, i) => `text ${i}\n- point ${i}`).join('\n') } });
+    // Google does the work but answers 503: the next try must not add the text a second time.
+    await fail({ times: 2, status: 503, applied: true });
+    assert.equal((await push()).status, 200);
+    let d = await doc();
+    assert.equal(count(d.text, 'point 77\n'), 1, 'text written once');
+    assert.ok(d.styles.createParagraphBullets >= 200, 'all formatting arrived');
+    assert.ok(d.biggest <= 150, `small requests (${d.biggest})`);
+    assert.equal((await gdoc()).lastError, null);
+
+    // Formatting keeps failing: the text is there, the error says so, and the hub tries again by itself.
+    const good = (await gdoc()).lastPushAt;
+    await web('/entries', { method: 'POST', body: { kind: 'note', title: 'Retry-text-first', body: 'only-once-marker' } });
+    await fail({ times: 1000, status: 429, on: 'format' });
+    const r = await push();
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /text is up to date.*Google Docs 429/);
+    assert.ok((await doc()).text.includes('Retry-text-first'));
+    let g = await gdoc();
+    assert.equal(g.lastPushAt >= good, true);
+    assert.ok(g.nextTryAt, 'a next try is planned');
+    await new Promise((r) => setTimeout(r, 600)); // let the push for the change itself run and fail too
+    await fail({ times: 0 });
+    await until(async () => (g = await gdoc()).lastError === null, 'recovers without a new change');
+    assert.equal(g.nextTryAt, null);
+    d = await doc();
+    assert.equal(count(d.text, 'only-once-marker'), 1);
+    assert.equal(d.styles.TITLE, 1);
+
+    // No access is not temporary: one try, nothing planned.
+    await fail({ times: 5, status: 403 });
+    assert.equal((await push()).status, 400);
+    assert.equal((await doc()).failsLeft, 4);
+    assert.equal((await gdoc()).nextTryAt, null);
+    await fail({ times: 0 });
+    await api(`/entries/${big.id}`, { method: 'DELETE' });
+    assert.equal((await push()).status, 200);
+  } finally { await fail({ times: 0 }); }
 });
 
 test('Google Doc mirror: keyless mode on a Google Cloud VM (metadata server token)', async () => {

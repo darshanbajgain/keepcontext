@@ -62,7 +62,8 @@ export const config = {
     docId: env.GOOGLE_DOC_ID || '',
     keyFile: path.resolve(env.GOOGLE_SA_KEY_FILE || './google-sa.json'),
     debounceMs: Number(env.GDOC_DEBOUNCE_SECONDS || 30) * 1000,
-    // Overrides for tests (a fake Google); normally empty.
+    // Overrides for tests (a fake Google, shorter waits between tries); normally empty.
+    retryMs: Number(env.GDOC_RETRY_SECONDS || 2) * 1000,
     tokenUrl: env.GOOGLE_TOKEN_URL || '',
     // On a Google Cloud VM with no key file, tokens come from the metadata server (keyless).
     metadataUrl: (env.GOOGLE_METADATA_URL || 'http://metadata.google.internal').replace(/\/$/, ''),
